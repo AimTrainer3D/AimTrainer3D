@@ -109,23 +109,43 @@ struct TargetPalette
     Color outer, ring, inner, core, dot;
 };
 
+// Menu look: background, accent colour and floating particles.
 struct Theme
 {
     const char* name;
     const char* description;
     Color accent, accentGlow, accentDark;   // replaces the red used across the UI
     Color bgTop, bgBottom;                  // menu background gradient
-    Color floor, wall, panel, ceiling, back; // 3D arena colours
-    Color stripBase, stripPeak;             // arena light strips (brighten with combo)
     Color particle;
     int particleStyle;                      // 0 none, 1 stars, 2 rain, 3 snow
     float particleLimit;                    // fraction of screen height particles may use
     int scene;                              // 0 plain, 1 neon grid + sun, 2 sunset, 3 void
-    bool panels, gridFloor, backDisc, columns;
+};
+
+// The real 3D shooting range you play in.
+struct Range
+{
+    const char* name;
+    const char* description;
+    Color floor, wall, panel, ceiling, back;   // outdoors: ground, berm, mountains
+    Color stripBase, stripPeak;                // lights / lane lines (brighten with combo)
+    Color skyTop, skyHorizon;                  // outdoor and space backdrops
+    int style;                                 // 0 indoor hall, 1 outdoor, 2 space
+    bool panels, gridFloor, backDisc, columns, snow, clouds;
+};
+
+struct HitGhost
+{
+    Vector3 position;
+    float radius;
+    float age;
+    int type;
 };
 
 const int TARGET_COUNT = 6;
 const int THEME_COUNT = 6;
+const int RANGE_COUNT = 8;
+const int MAX_GHOSTS = 10;
 const int SOUND_PACKS = 5;
 const int VOICES = 3;
 const int CROSSHAIR_COUNT = 120;
@@ -167,7 +187,8 @@ Color TEXT_GREY = {170, 170, 170, 255};
 Color GOLD_TARGET = {255, 200, 40, 255};
 Color DECOY_BLUE = {40, 140, 255, 255};
 
-const TargetPalette targetPalettes[3] =
+// The original look. Target colour options rebuild targetPalettes from this.
+const TargetPalette defaultPalettes[3] =
 {
     // normal (red)
     {Color{35, 7, 12, 255}, Color{255, 32, 32, 255}, Color{55, 8, 16, 255},
@@ -180,70 +201,129 @@ const TargetPalette targetPalettes[3] =
      Color{120, 200, 255, 255}, Color{220, 240, 255, 255}}
 };
 
+TargetPalette targetPalettes[3] =
+{
+    defaultPalettes[0], defaultPalettes[1], defaultPalettes[2]
+};
 
-// Backgrounds. Each one restyles both the menus and the 3D arena. Target
-// colours never change, so every theme stays fair to play on.
+enum TargetShape
+{
+    SHAPE_CIRCLE,
+    SHAPE_SQUARE,
+    SHAPE_DIAMOND,
+    SHAPE_HEXAGON,
+    SHAPE_ORB,
+    SHAPE_COUNT
+};
+
+// Menu themes. They restyle the menus and the UI accent colour. The 3D
+// shooting range is chosen separately (see ranges below).
 const Theme themes[THEME_COUNT] =
 {
     {   // 0 - the original look
-        "CRIMSON", "Classic dark arena with red lights",
+        "CRIMSON", "Classic dark menu with red accents",
         Color{255, 32, 32, 255}, Color{255, 69, 69, 255}, Color{90, 0, 0, 255},
         Color{5, 5, 5, 255}, Color{5, 5, 5, 255},
-        Color{20, 20, 20, 255}, Color{25, 25, 25, 255}, Color{34, 34, 34, 255},
-        Color{11, 11, 11, 255}, Color{25, 25, 25, 255},
-        Color{200, 28, 28, 255}, Color{255, 95, 95, 255},
-        Color{255, 255, 255, 255}, 1, 1.0f, 0,
-        true, false, false, false
+        Color{255, 255, 255, 255}, 1, 1.0f, 0
     },
     {   // 1 - synthwave
         "NEON GRID", "Synthwave sunset with a glowing grid floor",
         Color{255, 60, 200, 255}, Color{255, 120, 225, 255}, Color{110, 10, 90, 255},
         Color{12, 0, 34, 255}, Color{48, 4, 72, 255},
-        Color{14, 6, 30, 255}, Color{22, 10, 48, 255}, Color{32, 14, 66, 255},
-        Color{8, 4, 22, 255}, Color{20, 8, 44, 255},
-        Color{0, 200, 255, 255}, Color{130, 240, 255, 255},
-        Color{210, 170, 255, 255}, 1, 0.55f, 1,
-        true, true, true, false
+        Color{210, 170, 255, 255}, 1, 0.55f, 1
     },
     {   // 2 - minimal, zero distractions
         "VOID", "Minimal and dark, nothing to distract you",
         Color{90, 150, 255, 255}, Color{140, 185, 255, 255}, Color{20, 40, 90, 255},
         Color{3, 3, 5, 255}, Color{9, 9, 14, 255},
-        Color{10, 10, 12, 255}, Color{12, 12, 15, 255}, Color{16, 16, 20, 255},
-        Color{6, 6, 8, 255}, Color{10, 10, 13, 255},
-        Color{50, 90, 170, 255}, Color{130, 175, 255, 255},
-        Color{255, 255, 255, 255}, 0, 1.0f, 3,
-        false, false, false, false
+        Color{255, 255, 255, 255}, 0, 1.0f, 3
     },
-    {   // 3 - icy mid-tone arena
-        "ARCTIC", "Cool blue arena with drifting snow",
+    {   // 3 - icy
+        "ARCTIC", "Cool blue menu with drifting snow",
         Color{70, 200, 255, 255}, Color{130, 225, 255, 255}, Color{10, 70, 100, 255},
         Color{8, 22, 40, 255}, Color{24, 62, 96, 255},
-        Color{52, 68, 84, 255}, Color{70, 90, 112, 255}, Color{88, 110, 134, 255},
-        Color{40, 54, 70, 255}, Color{66, 86, 108, 255},
-        Color{150, 225, 255, 255}, Color{235, 250, 255, 255},
-        Color{255, 255, 255, 255}, 3, 1.0f, 0,
-        true, false, false, false
+        Color{255, 255, 255, 255}, 3, 1.0f, 0
     },
     {   // 4 - hacker green
-        "TOXIC", "Green digital rain and glowing data columns",
+        "TOXIC", "Green digital rain",
         Color{60, 255, 110, 255}, Color{130, 255, 160, 255}, Color{0, 80, 30, 255},
         Color{0, 6, 2, 255}, Color{2, 26, 10, 255},
-        Color{8, 16, 10, 255}, Color{10, 22, 14, 255}, Color{14, 30, 18, 255},
-        Color{4, 10, 6, 255}, Color{8, 18, 12, 255},
-        Color{0, 200, 70, 255}, Color{140, 255, 170, 255},
-        Color{80, 255, 130, 255}, 2, 1.0f, 0,
-        false, false, false, true
+        Color{80, 255, 130, 255}, 2, 1.0f, 0
     },
     {   // 5 - warm dusk
         "SUNSET", "Warm purple dusk with a setting sun",
         Color{255, 150, 60, 255}, Color{255, 195, 110, 255}, Color{110, 45, 10, 255},
         Color{16, 6, 40, 255}, Color{40, 12, 54, 255},
-        Color{30, 14, 34, 255}, Color{44, 20, 52, 255}, Color{58, 28, 66, 255},
-        Color{18, 8, 30, 255}, Color{40, 16, 50, 255},
-        Color{255, 120, 60, 255}, Color{255, 205, 130, 255},
-        Color{255, 220, 200, 255}, 1, 0.5f, 2,
-        true, false, true, false
+        Color{255, 220, 200, 255}, 1, 0.5f, 2
+    }
+};
+
+// Shooting ranges: the actual 3D arena. Targets keep their own colours in all of them.
+const Range ranges[RANGE_COUNT] =
+{
+    {   // 0 - the original indoor hall
+        "CLASSIC HALL", "The original arena with red lights",
+        Color{20, 20, 20, 255}, Color{25, 25, 25, 255}, Color{34, 34, 34, 255},
+        Color{11, 11, 11, 255}, Color{25, 25, 25, 255},
+        Color{200, 28, 28, 255}, Color{255, 95, 95, 255},
+        Color{0, 0, 0, 255}, Color{0, 0, 0, 255},
+        0, true, false, false, false, false, false
+    },
+    {   // 1
+        "NEON GRID", "Glowing grid floor and a synthwave sun",
+        Color{14, 6, 30, 255}, Color{22, 10, 48, 255}, Color{32, 14, 66, 255},
+        Color{8, 4, 22, 255}, Color{20, 8, 44, 255},
+        Color{0, 200, 255, 255}, Color{130, 240, 255, 255},
+        Color{0, 0, 0, 255}, Color{0, 0, 0, 255},
+        0, true, true, true, false, false, false
+    },
+    {   // 2
+        "VOID", "Minimal dark room, zero distractions",
+        Color{10, 10, 12, 255}, Color{12, 12, 15, 255}, Color{16, 16, 20, 255},
+        Color{6, 6, 8, 255}, Color{10, 10, 13, 255},
+        Color{50, 90, 170, 255}, Color{130, 175, 255, 255},
+        Color{0, 0, 0, 255}, Color{0, 0, 0, 255},
+        0, false, false, false, false, false, false
+    },
+    {   // 3
+        "ARCTIC BASE", "Cold blue facility with falling snow",
+        Color{52, 68, 84, 255}, Color{70, 90, 112, 255}, Color{88, 110, 134, 255},
+        Color{40, 54, 70, 255}, Color{66, 86, 108, 255},
+        Color{150, 225, 255, 255}, Color{235, 250, 255, 255},
+        Color{0, 0, 0, 255}, Color{0, 0, 0, 255},
+        0, true, false, false, false, true, false
+    },
+    {   // 4
+        "DATA CENTER", "Dark server hall with glowing green columns",
+        Color{8, 16, 10, 255}, Color{10, 22, 14, 255}, Color{14, 30, 18, 255},
+        Color{4, 10, 6, 255}, Color{8, 18, 12, 255},
+        Color{0, 200, 70, 255}, Color{140, 255, 170, 255},
+        Color{0, 0, 0, 255}, Color{0, 0, 0, 255},
+        0, false, false, false, true, false, false
+    },
+    {   // 5 - outdoor
+        "DESERT DUSK", "Open range at sunset with distant mountains",
+        Color{104, 62, 48, 255}, Color{84, 48, 44, 255}, Color{58, 26, 60, 255},
+        Color{0, 0, 0, 255}, Color{0, 0, 0, 255},
+        Color{255, 170, 90, 255}, Color{255, 215, 140, 255},
+        Color{28, 12, 62, 255}, Color{255, 132, 72, 255},
+        1, false, false, false, false, false, false
+    },
+    {   // 6 - outdoor, bright
+        "OPEN FIELD", "Sunny outdoor range with grass and clouds",
+        Color{62, 112, 58, 255}, Color{96, 74, 54, 255}, Color{96, 124, 156, 255},
+        Color{0, 0, 0, 255}, Color{0, 0, 0, 255},
+        Color{240, 240, 240, 255}, Color{255, 255, 200, 255},
+        Color{64, 124, 214, 255}, Color{196, 228, 252, 255},
+        1, false, false, false, false, false, true
+    },
+    {   // 7 - space
+        "COSMOS", "Floating platform in deep space with a ringed planet",
+        Color{20, 22, 34, 255}, Color{14, 14, 24, 255}, Color{56, 96, 176, 255},
+        Color{0, 0, 0, 255}, Color{0, 0, 0, 255},
+        Color{120, 80, 255, 255}, Color{205, 175, 255, 255},
+        Color{1, 1, 6, 255}, Color{14, 8, 36, 255},
+        2, false, false, false, false, false, false
     }
 };
 
@@ -367,8 +447,19 @@ int soundPack = 1;
 bool shotSoundEnabled = true;
 
 // ---- Look ----------------------------------------------------------------
-int currentTheme = 0;
+int currentTheme = 0;       // menu theme
+int currentRange = 0;       // 3D shooting range
+int targetShape = SHAPE_CIRCLE;
+float targetHueSlider = 0.0f;   // 0 = original red, 0..1 sweeps the colour wheel
 float fontScale = 1.0f;
+
+int customizeTab = 0;
+float screenTime = 0.0f;        // seconds since the current screen opened
+bool screenFade = true;
+
+float displayScore = 0.0f;      // score counter that rolls up smoothly
+float scoreBump = 0.0f;
+HitGhost ghosts[MAX_GHOSTS] = {};
 
 // ---- Session state -------------------------------------------------------
 int score = 0;
@@ -1340,6 +1431,9 @@ void SaveSettings()
     fprintf(file, "soundPack %d\n", soundPack);
     fprintf(file, "shotSound %d\n", shotSoundEnabled ? 1 : 0);
     fprintf(file, "theme %d\n", currentTheme);
+    fprintf(file, "range %d\n", currentRange);
+    fprintf(file, "targetShape %d\n", targetShape);
+    fprintf(file, "targetHue %f\n", targetHueSlider);
     fprintf(file, "lastMode %d\n", currentMode);
     fprintf(file, "difficulty %d\n", difficulty);
 
@@ -1452,6 +1546,12 @@ void LoadSettings()
             shotSoundEnabled = whole != 0;
         else if (strcmp(key, "theme") == 0)
             currentTheme = whole;
+        else if (strcmp(key, "range") == 0)
+            currentRange = whole;
+        else if (strcmp(key, "targetShape") == 0)
+            targetShape = whole;
+        else if (strcmp(key, "targetHue") == 0)
+            targetHueSlider = value;
         else if (strcmp(key, "lastMode") == 0)
             currentMode = whole;
         else if (strcmp(key, "difficulty") == 0)
@@ -1494,6 +1594,9 @@ void LoadSettings()
     masterVolume = std::clamp(masterVolume, 0.0f, 1.0f);
     soundPack = std::clamp(soundPack, 0, SOUND_PACKS - 1);
     currentTheme = std::clamp(currentTheme, 0, THEME_COUNT - 1);
+    currentRange = std::clamp(currentRange, 0, RANGE_COUNT - 1);
+    targetShape = std::clamp(targetShape, 0, SHAPE_COUNT - 1);
+    targetHueSlider = std::clamp(targetHueSlider, 0.0f, 1.0f);
     currentMode = std::clamp(currentMode, 0, GM_COUNT - 1);
     difficulty = std::clamp(difficulty, 0, 3);
     totalXP = std::max(totalXP, 0);
@@ -1947,6 +2050,85 @@ void PlayHitSound()
 
 
 // ============================================================
+// UI ANIMATION HELPERS
+// ============================================================
+
+float Clamp01(float v)
+{
+    return std::clamp(v, 0.0f, 1.0f);
+}
+
+float EaseOutCubic(float t)
+{
+    t = Clamp01(t);
+    return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+}
+
+// Overshoots slightly then settles: great for pop-ins.
+float EaseOutBack(float t)
+{
+    t = Clamp01(t);
+
+    const float c1 = 1.70158f;
+    const float c3 = c1 + 1.0f;
+    float u = t - 1.0f;
+
+    return 1.0f + c3 * u * u * u + c1 * u * u;
+}
+
+// 0 -> 1 over `duration`, starting `delay` seconds after the screen opened.
+// Use it to stagger elements sliding and fading in.
+float Intro(float delay, float duration = 0.45f)
+{
+    return EaseOutCubic((screenTime - delay) / duration);
+}
+
+// Multiply a colour's opacity.
+Color Alpha(Color color, float amount)
+{
+    amount = Clamp01(amount);
+    color.a = (unsigned char)(color.a * amount);
+    return color;
+}
+
+// Smooth 0..1 hover amount that eases in and out per widget.
+struct HoverState
+{
+    unsigned int key;
+    float value;
+};
+
+static HoverState hoverStates[128] = {};
+
+unsigned int UiKey(const char* text, float x, float y)
+{
+    unsigned int hash = 5381u;
+
+    for (const char* c = text; *c; c++)
+        hash = hash * 33u + (unsigned char)*c;
+
+    // Unsigned maths so large positions can't overflow.
+    return hash ^ (((unsigned int)(int)x * 73856093u) ^ ((unsigned int)(int)y * 19349663u));
+}
+
+float HoverAnim(unsigned int key, bool hovered)
+{
+    HoverState& state = hoverStates[key % 128u];
+
+    if (state.key != key)
+    {
+        state.key = key;
+        state.value = 0.0f;
+    }
+
+    float speed = std::min(1.0f, GetFrameTime() * 14.0f);
+    state.value += ((hovered ? 1.0f : 0.0f) - state.value) * speed;
+
+    return state.value;
+}
+
+
+// ============================================================
 // SCREEN MANAGEMENT
 // ============================================================
 
@@ -1958,6 +2140,10 @@ void SetGameScreen(GameScreen newScreen)
 
     bool goingToSettings =
         newScreen == SETTINGS || newScreen == CROSSHAIR;
+
+    // Screens fade in, except when pausing or resuming a run.
+    screenFade = !(newScreen == PAUSED || (newScreen == GAME && currentScreen == PAUSED));
+    screenTime = 0.0f;
 
     currentScreen = newScreen;
 
@@ -2369,6 +2555,314 @@ void DrawParticles()
     }
 }
 
+// ============================================================
+// HIT GHOSTS (a target that expands and fades when you break it)
+// ============================================================
+
+void ClearGhosts()
+{
+    for (int i = 0; i < MAX_GHOSTS; i++)
+        ghosts[i].age = 99.0f;
+}
+
+void SpawnGhost(Vector3 position, float radius, int type)
+{
+    int slot = 0;
+
+    for (int i = 0; i < MAX_GHOSTS; i++)
+    {
+        if (ghosts[i].age >= 0.3f)
+        {
+            slot = i;
+            break;
+        }
+
+        if (ghosts[i].age > ghosts[slot].age)
+            slot = i;
+    }
+
+    ghosts[slot].position = position;
+    ghosts[slot].radius = radius;
+    ghosts[slot].type = type;
+    ghosts[slot].age = 0.0f;
+}
+
+void UpdateGhosts(float deltaTime)
+{
+    for (int i = 0; i < MAX_GHOSTS; i++)
+        ghosts[i].age += deltaTime;
+}
+
+
+// ============================================================
+// TARGET SHAPES AND COLOURS
+// ============================================================
+
+const char* shapeNames[SHAPE_COUNT] =
+{
+    "CIRCLE", "SQUARE", "DIAMOND", "HEXAGON", "ORB"
+};
+
+// The colour slider skips the yellow band so normal targets can never be
+// mistaken for gold ones.
+float HueFromSlider(float value)
+{
+    float hue = Clamp01(value) * 320.0f;
+
+    if (hue > 30.0f)
+        hue += 40.0f;
+
+    return hue;
+}
+
+float SliderFromHue(float hue)
+{
+    hue = fmodf(hue, 360.0f);
+
+    if (hue < 0.0f)
+        hue += 360.0f;
+
+    if (hue <= 30.0f)
+        return hue / 320.0f;
+
+    return std::max(hue - 40.0f, 30.0f) / 320.0f;
+}
+
+static void BuildPalette(TargetPalette& palette, float hue)
+{
+    palette.outer = ColorFromHSV(hue, 0.80f, 0.14f);
+    palette.ring  = ColorFromHSV(hue, 0.87f, 1.00f);
+    palette.inner = ColorFromHSV(hue, 0.85f, 0.22f);
+    palette.core  = ColorFromHSV(hue, 0.73f, 1.00f);
+    palette.dot   = ColorFromHSV(hue, 0.40f, 1.00f);
+}
+
+// Rebuild the normal and decoy palettes from the colour setting.
+// Decoys always use a contrasting colour so they stay easy to spot.
+void RebuildTargetPalettes()
+{
+    targetPalettes[TT_NORMAL] = defaultPalettes[TT_NORMAL];
+    targetPalettes[TT_GOLD] = defaultPalettes[TT_GOLD];
+    targetPalettes[TT_DECOY] = defaultPalettes[TT_DECOY];
+
+    if (targetHueSlider <= 0.001f)
+        return;
+
+    float hue = HueFromSlider(targetHueSlider);
+
+    BuildPalette(targetPalettes[TT_NORMAL], hue);
+
+    float decoy = fmodf(hue + 210.0f, 360.0f);
+
+    // Stay out of the gold band.
+    if (decoy >= 25.0f && decoy <= 75.0f)
+        decoy = fmodf(decoy + 80.0f, 360.0f);
+
+    BuildPalette(targetPalettes[TT_DECOY], decoy);
+}
+
+// ---- hit detection ------------------------------------------------------
+// Each shape has its own hit area. The result is 0 at the centre and 1 at
+// the edge, so the same number drives hits and bullseyes.
+static float ShapeMetric(int shape, float dx, float dy, float r)
+{
+    dx = fabsf(dx);
+    dy = fabsf(dy);
+
+    switch (shape)
+    {
+        case SHAPE_SQUARE:
+            return std::max(dx, dy) / (r * 0.886f);
+
+        case SHAPE_DIAMOND:
+            return (dx + dy) / (r * 1.25f);
+
+        case SHAPE_HEXAGON:
+        {
+            float apothem = r * 1.1f * 0.8660254f;
+
+            return std::max(dy, dx * 0.8660254f + dy * 0.5f) / apothem;
+        }
+
+        default:
+            return sqrtf(dx * dx + dy * dy) / r;
+    }
+}
+
+// Intersects the shot with the target's face (not a bounding sphere), so
+// corners and edges behave exactly like they look.
+bool RayHitsTarget(
+    const Ray& ray,
+    const Target& target,
+    float* distance,
+    float* metric
+)
+{
+    if (ray.direction.z > -0.0001f)
+        return false;
+
+    float planeZ = target.position.z + 0.2f;
+    float along = (planeZ - ray.position.z) / ray.direction.z;
+
+    if (along <= 0.0f)
+        return false;
+
+    float dx = ray.position.x + ray.direction.x * along - target.position.x;
+    float dy = ray.position.y + ray.direction.y * along - target.position.y;
+
+    float value = ShapeMetric(
+        targetShape, dx, dy, target.radius * TargetScale(target)
+    );
+
+    if (distance)
+        *distance = along;
+
+    if (metric)
+        *metric = value;
+
+    return value <= 1.0f;
+}
+
+// ---- 3D drawing -----------------------------------------------------------
+static void DrawPolygon3D(
+    Vector3 center,
+    float radius,
+    int sides,
+    float startAngle,
+    Color color
+)
+{
+    float step = 2.0f * PI / (float)sides;
+
+    for (int i = 0; i < sides; i++)
+    {
+        float a0 = startAngle + i * step;
+        float a1 = a0 + step;
+
+        Vector3 p0 = {center.x + cosf(a0) * radius, center.y + sinf(a0) * radius, center.z};
+        Vector3 p1 = {center.x + cosf(a1) * radius, center.y + sinf(a1) * radius, center.z};
+
+        // Both windings, so it shows regardless of face culling.
+        DrawTriangle3D(center, p0, p1, color);
+        DrawTriangle3D(center, p1, p0, color);
+    }
+}
+
+static void ShapeGeometry(
+    int shape,
+    int segments,
+    int* sides,
+    float* startAngle,
+    float* radiusScale
+)
+{
+    switch (shape)
+    {
+        case SHAPE_SQUARE:
+            *sides = 4; *startAngle = PI / 4.0f; *radiusScale = 1.2531f;
+            break;
+
+        case SHAPE_DIAMOND:
+            *sides = 4; *startAngle = 0.0f; *radiusScale = 1.25f;
+            break;
+
+        case SHAPE_HEXAGON:
+            *sides = 6; *startAngle = 0.0f; *radiusScale = 1.1f;
+            break;
+
+        default:
+            *sides = segments; *startAngle = 0.0f; *radiusScale = 1.0f;
+            break;
+    }
+}
+
+static void DrawShapeLayer(
+    Vector3 center,
+    float radius,
+    int shape,
+    int segments,
+    Color color
+)
+{
+    int sides;
+    float start;
+    float scale;
+
+    ShapeGeometry(shape, segments, &sides, &start, &scale);
+
+    DrawPolygon3D(center, radius * scale, sides, start, color);
+}
+
+// One target, facing the player. `ring` and `core` can be overridden (flashing).
+void DrawTargetShape3D(
+    Vector3 p,
+    float r,
+    int shape,
+    const TargetPalette& palette,
+    Color ring,
+    Color core,
+    float alpha,
+    int segments
+)
+{
+    auto tint = [alpha](Color c) { return alpha >= 0.999f ? c : Fade(c, alpha); };
+
+    if (shape == SHAPE_ORB)
+    {
+        // A shaded ball: stacked discs that slide toward the light.
+        DrawPolygon3D({p.x, p.y, p.z + 0.10f}, r + 0.08f, segments, 0.0f, tint(palette.outer));
+        DrawPolygon3D({p.x, p.y, p.z + 0.14f}, r * 0.98f, segments, 0.0f, tint(MixColor(ring, BLACK, 0.45f)));
+        DrawPolygon3D({p.x - r * 0.07f, p.y + r * 0.09f, p.z + 0.18f}, r * 0.86f, segments, 0.0f, tint(ring));
+        DrawPolygon3D({p.x - r * 0.16f, p.y + r * 0.20f, p.z + 0.22f}, r * 0.60f, segments, 0.0f, tint(core));
+        DrawPolygon3D({p.x - r * 0.27f, p.y + r * 0.30f, p.z + 0.26f}, r * 0.32f, segments, 0.0f, tint(MixColor(core, palette.dot, 0.5f)));
+        DrawPolygon3D({p.x - r * 0.34f, p.y + r * 0.38f, p.z + 0.30f}, r * 0.12f, 16, 0.0f, tint(palette.dot));
+        return;
+    }
+
+    DrawShapeLayer({p.x, p.y, p.z + 0.10f}, r + 0.08f, shape, segments, tint(palette.outer));
+    DrawShapeLayer({p.x, p.y, p.z + 0.16f}, r * 0.78f, shape, segments, tint(ring));
+    DrawShapeLayer({p.x, p.y, p.z + 0.22f}, r * 0.50f, shape, segments, tint(palette.inner));
+    DrawShapeLayer({p.x, p.y, p.z + 0.28f}, r * 0.23f, shape, segments, tint(core));
+    DrawPolygon3D({p.x, p.y, p.z + 0.34f}, r * 0.09f, 12, 0.0f, tint(palette.dot));
+}
+
+// ---- 2D drawing (menus, previews) ------------------------------------------
+void DrawTargetShape2D(
+    Vector2 c,
+    float r,
+    int shape,
+    const TargetPalette& palette,
+    float alpha
+)
+{
+    auto tint = [alpha](Color col) { return alpha >= 0.999f ? col : Fade(col, alpha); };
+
+    int sides = 40;
+    float rotation = 0.0f;
+    float scale = 1.0f;
+
+    if (shape == SHAPE_SQUARE) { sides = 4; rotation = 45.0f; scale = 1.2531f; }
+    else if (shape == SHAPE_DIAMOND) { sides = 4; rotation = 0.0f; scale = 1.25f; }
+    else if (shape == SHAPE_HEXAGON) { sides = 6; rotation = 0.0f; scale = 1.1f; }
+
+    if (shape == SHAPE_ORB)
+    {
+        DrawPoly(c, sides, r + 2.0f, 0.0f, tint(palette.outer));
+        DrawPoly(c, sides, r * 0.98f, 0.0f, tint(MixColor(palette.ring, BLACK, 0.45f)));
+        DrawPoly({c.x - r * 0.07f, c.y - r * 0.09f}, sides, r * 0.86f, 0.0f, tint(palette.ring));
+        DrawPoly({c.x - r * 0.16f, c.y - r * 0.20f}, sides, r * 0.60f, 0.0f, tint(palette.core));
+        DrawPoly({c.x - r * 0.27f, c.y - r * 0.30f}, sides, r * 0.32f, 0.0f, tint(MixColor(palette.core, palette.dot, 0.5f)));
+        DrawPoly({c.x - r * 0.34f, c.y - r * 0.38f}, 16, r * 0.12f, 0.0f, tint(palette.dot));
+        return;
+    }
+
+    DrawPoly(c, sides, (r + 2.0f) * scale, rotation, tint(palette.outer));
+    DrawPoly(c, sides, r * 0.78f * scale, rotation, tint(palette.ring));
+    DrawPoly(c, sides, r * 0.50f * scale, rotation, tint(palette.inner));
+    DrawPoly(c, sides, r * 0.23f * scale, rotation, tint(palette.core));
+    DrawPoly(c, 16, r * 0.09f, 0.0f, tint(palette.dot));
+}
+
 
 // ============================================================
 // TARGETS
@@ -2668,6 +3162,10 @@ void StartGame()
 
     ClearParticles();
     ClearPopups();
+    ClearGhosts();
+
+    displayScore = 0.0f;
+    scoreBump = 0.0f;
 
     remainingTime =
         currentMode == GM_SURVIVAL ? SURVIVAL_START : gameDuration;
@@ -2917,22 +3415,21 @@ void ShootTarget()
 
     int active = GetActiveTargetCount();
     int hitIndex = -1;
+    float hitMetric = 1.0f;
     float closest = 1000000.0f;
 
     // Pick the nearest target along the ray, not just the first in the list.
     for (int i = 0; i < active; i++)
     {
-        RayCollision collision =
-            GetRayCollisionSphere(
-                ray,
-                targets[i].position,
-                targets[i].radius * TargetScale(targets[i])
-            );
+        float distance = 0.0f;
+        float metric = 1.0f;
 
-        if (collision.hit && collision.distance < closest)
+        if (RayHitsTarget(ray, targets[i], &distance, &metric) &&
+            distance < closest)
         {
-            closest = collision.distance;
+            closest = distance;
             hitIndex = i;
+            hitMetric = metric;
         }
     }
 
@@ -2960,37 +3457,16 @@ void ShootTarget()
         PlaySfx(SND_DECOY);
         AddTime(-2.0f);
 
-        SpawnHitParticles(position, DECOY_BLUE, 16);
-        SpawnWorldPopup(popupPosition, "DECOY -150", DECOY_BLUE, 26.0f);
+        SpawnHitParticles(position, targetPalettes[TT_DECOY].core, 16);
+        SpawnGhost(position, hitRadius, TT_DECOY);
+        SpawnWorldPopup(popupPosition, "DECOY -150", targetPalettes[TT_DECOY].ring, 26.0f);
 
         ResetTarget(hitIndex);
         return;
     }
 
-    // How close to dead centre was the shot?
-    Vector3 toTarget =
-    {
-        position.x - ray.position.x,
-        position.y - ray.position.y,
-        position.z - ray.position.z
-    };
-
-    float along =
-        toTarget.x * ray.direction.x +
-        toTarget.y * ray.direction.y +
-        toTarget.z * ray.direction.z;
-
-    Vector3 offset =
-    {
-        toTarget.x - ray.direction.x * along,
-        toTarget.y - ray.direction.y * along,
-        toTarget.z - ray.direction.z * along
-    };
-
-    float offCenter =
-        sqrtf(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
-
-    bool bullseye = offCenter < hitRadius * 0.3f;
+    // Inner 30% of the target's face counts as a bullseye.
+    bool bullseye = hitMetric < 0.3f;
 
     int oldMultiplier = GetScoreMultiplier();
 
@@ -3004,6 +3480,7 @@ void ShootTarget()
     );
 
     score += points;
+    scoreBump = 1.0f;
     hits++;
 
     streak++;
@@ -3033,9 +3510,11 @@ void ShootTarget()
 
     SpawnHitParticles(
         position,
-        type == TT_GOLD ? GOLD_TARGET : RED_GLOW,
+        type == TT_GOLD ? GOLD_TARGET : targetPalettes[TT_NORMAL].core,
         type == TT_GOLD ? 40 : 22
     );
+
+    SpawnGhost(position, hitRadius, type);
 
     if (type == TT_GOLD)
         SpawnWorldPopup(popupPosition, TextFormat("GOLD +%i", points), accent, 30.0f);
@@ -3082,10 +3561,9 @@ void UpdateTracking(float deltaTime)
 
     Ray ray = GetMouseRay(center, camera);
 
-    RayCollision collision =
-        GetRayCollisionSphere(ray, targets[0].position, targets[0].radius);
+    bool onTarget = RayHitsTarget(ray, targets[0], nullptr, nullptr);
 
-    trackOnNow = firing && collision.hit;
+    trackOnNow = firing && onTarget;
 
     if (trackOnNow)
     {
@@ -3152,21 +3630,25 @@ bool RedButton(const char* text, Rectangle bounds)
 
     float textWidth = MeasureCustomText(text, size);
 
-    Vector2 mouse = GetMousePosition();
-    bool hovered = CheckCollisionPointRec(mouse, bounds);
+    bool hovered = CheckCollisionPointRec(GetMousePosition(), bounds);
+    float hover = HoverAnim(UiKey(text, bounds.x, bounds.y), hovered);
 
-    float x = bounds.x + (bounds.width - textWidth) * 0.5f;
+    float x = bounds.x + (bounds.width - textWidth) * 0.5f + hover * 3.0f;
     float y = bounds.y + (bounds.height - size) * 0.5f;
 
-    // Highlight bar on hover, like a modern game menu.
-    if (hovered)
-    {
-        DrawRectangleRec(bounds, Fade(RED_MAIN, 0.10f));
-        DrawRectangle((int)bounds.x, (int)bounds.y, 3, (int)bounds.height, RED_MAIN);
-        y -= 1.0f;
-    }
+    // A faint base line, then a highlight that fills in on hover.
+    DrawRectangle((int)bounds.x, (int)(bounds.y + bounds.height - 1.0f), (int)bounds.width, 1, Fade(WHITE, 0.10f));
+    DrawRectangleRec(bounds, Fade(RED_MAIN, 0.12f * hover));
 
-    DrawTextCustom(text, x, y, size, hovered ? RED_MAIN : TEXT_WHITE);
+    float barHeight = bounds.height * hover;
+
+    DrawRectangle(
+        (int)bounds.x,
+        (int)(bounds.y + (bounds.height - barHeight) * 0.5f),
+        3, (int)barHeight, RED_MAIN
+    );
+
+    DrawTextCustom(text, x, y, size, MixColor(TEXT_WHITE, RED_MAIN, hover));
 
     // Ignore clicks briefly after a session ends so a last-second
     // click can't hit a button on the results screen.
@@ -3657,90 +4139,39 @@ void DrawCrosshairScreen()
 
 
 // ============================================================
-// GAME WORLD
+// GAME WORLD (shooting ranges)
 // ============================================================
 
-void DrawWorld()
+static float Hash01(float x)
 {
-    const Theme& theme = themes[currentTheme];
+    float s = sinf(x * 12.9898f) * 43758.5453f;
+    return s - floorf(s);
+}
 
-    const Color floorColor = theme.floor;
-    const Color wallColor = theme.wall;
-    const Color panelColor = theme.panel;
-    const Color darkMetal = theme.ceiling;
+// ---- indoor halls ----
+static void DrawIndoorRange(const Range& range, Color strip, float glow, float time)
+{
+    DrawCubeV({0.0f, -1.25f, -16.0f}, {34.0f, 0.5f, 46.0f}, range.floor);
+    DrawCubeV({-17.0f, 5.0f, -16.0f}, {0.6f, 12.0f, 46.0f}, range.wall);
+    DrawCubeV({17.0f, 5.0f, -16.0f}, {0.6f, 12.0f, 46.0f}, range.wall);
+    DrawCubeV({0.0f, 11.2f, -16.0f}, {34.0f, 0.5f, 46.0f}, range.ceiling);
+    DrawCubeV({0.0f, 5.0f, -39.0f}, {34.0f, 12.0f, 0.7f}, range.back);
 
-    // The arena lights brighten as your combo grows.
-    const Color redGlow = MixColor(
-        theme.stripBase,
-        theme.stripPeak,
-        worldGlow
-    );
-
-    BeginMode3D(camera);
-
-    DrawCubeV(
-        {0.0f, -1.25f, -16.0f},
-        {34.0f, 0.5f, 46.0f},
-        floorColor
-    );
-
-    DrawCubeV(
-        {-17.0f, 5.0f, -16.0f},
-        {0.6f, 12.0f, 46.0f},
-        wallColor
-    );
-
-    DrawCubeV(
-        {17.0f, 5.0f, -16.0f},
-        {0.6f, 12.0f, 46.0f},
-        wallColor
-    );
-
-    DrawCubeV(
-        {0.0f, 11.2f, -16.0f},
-        {34.0f, 0.5f, 46.0f},
-        darkMetal
-    );
-
-    DrawCubeV(
-        {0.0f, 5.0f, -39.0f},
-        {34.0f, 12.0f, 0.7f},
-        theme.back
-    );
-
-    for (int i = 0; theme.panels && i < 6; i++)
+    for (int i = 0; range.panels && i < 6; i++)
     {
         float z = -3.0f - i * 6.0f;
 
-        DrawCubeV(
-            {-16.62f, 5.0f, z},
-            {0.12f, 9.8f, 4.8f},
-            panelColor
-        );
-
-        DrawCubeV(
-            {16.62f, 5.0f, z},
-            {0.12f, 9.8f, 4.8f},
-            panelColor
-        );
+        DrawCubeV({-16.62f, 5.0f, z}, {0.12f, 9.8f, 4.8f}, range.panel);
+        DrawCubeV({16.62f, 5.0f, z}, {0.12f, 9.8f, 4.8f}, range.panel);
     }
 
-    DrawCubeV(
-        {-16.55f, 8.9f, -16.0f},
-        {0.08f, 0.07f, 43.0f},
-        redGlow
-    );
-
-    DrawCubeV(
-        {16.55f, 8.9f, -16.0f},
-        {0.08f, 0.07f, 43.0f},
-        redGlow
-    );
+    DrawCubeV({-16.55f, 8.9f, -16.0f}, {0.08f, 0.07f, 43.0f}, strip);
+    DrawCubeV({16.55f, 8.9f, -16.0f}, {0.08f, 0.07f, 43.0f}, strip);
 
     // Extra floor-level strips that only light up on a hot streak.
-    if (worldGlow > 0.3f)
+    if (glow > 0.3f)
     {
-        Color low = Fade(redGlow, worldGlow);
+        Color low = Fade(strip, glow);
 
         DrawCubeV({-16.55f, -0.7f, -16.0f}, {0.08f, 0.07f, 43.0f}, low);
         DrawCubeV({16.55f, -0.7f, -16.0f}, {0.08f, 0.07f, 43.0f}, low);
@@ -3750,17 +4181,12 @@ void DrawWorld()
     {
         float z = -4.0f - i * 7.0f;
 
-        DrawCubeV(
-            {0.0f, 10.8f, z},
-            {3.8f, 0.035f, 0.12f},
-            redGlow
-        );
+        DrawCubeV({0.0f, 10.8f, z}, {3.8f, 0.035f, 0.12f}, strip);
     }
 
-    // ---- theme extras ----
-    if (theme.gridFloor)
+    if (range.gridFloor)
     {
-        Color grid = Fade(redGlow, 0.85f);
+        Color grid = Fade(strip, 0.85f);
 
         for (int i = -4; i <= 4; i++)
             DrawCubeV({i * 4.0f, -0.985f, -16.0f}, {0.06f, 0.02f, 46.0f}, grid);
@@ -3769,51 +4195,220 @@ void DrawWorld()
             DrawCubeV({0.0f, -0.985f, -3.0f - i * 4.0f}, {34.0f, 0.02f, 0.06f}, grid);
     }
 
-    if (theme.backDisc)
+    if (range.backDisc)
     {
         // A dim sun on the back wall. Kept dark so it never hides targets.
-        Color disc = MixColor(theme.back, theme.accent, 0.45f);
+        Color disc = MixColor(range.back, Color{255, 60, 200, 255}, 0.45f);
 
-        DrawCylinderEx(
-            {0.0f, 6.0f, -38.62f}, {0.0f, 6.0f, -38.58f},
-            6.5f, 6.5f, 48, disc
-        );
+        DrawCylinderEx({0.0f, 6.0f, -38.62f}, {0.0f, 6.0f, -38.58f}, 6.5f, 6.5f, 48, disc);
 
         for (int k = 0; k < 5; k++)
         {
             DrawCubeV(
                 {0.0f, 5.0f - k * 0.95f, -38.56f},
                 {15.0f, 0.18f + k * 0.08f, 0.04f},
-                theme.back
+                range.back
             );
         }
     }
 
-    if (theme.columns)
+    if (range.columns)
     {
         // Glowing data columns along both walls.
         for (int side = 0; side < 2; side++)
         {
             for (int i = 0; i < 10; i++)
             {
-                float seed = fabsf(sinf(i * 12.9898f + side * 78.233f)) * 43758.5453f;
-                float h = 1.5f + (seed - floorf(seed)) * 7.0f;
+                float h = 1.5f + Hash01(i * 1.7f + side * 9.1f) * 7.0f;
                 float x = side == 0 ? -16.4f : 16.4f;
 
                 DrawCubeV(
                     {x, -1.0f + h * 0.5f, -2.0f - i * 4.0f},
                     {0.12f, h, 0.3f},
-                    Fade(redGlow, 0.35f + 0.5f * worldGlow)
+                    Fade(strip, 0.35f + 0.5f * glow)
                 );
             }
         }
     }
 
-    // Graphics quality controls how smooth the targets are.
-    const int segmentOptions[] = {16, 24, 36, 48};
-    const int segments = segmentOptions[graphicsQuality];
+    if (range.snow)
+    {
+        for (int i = 0; i < 90; i++)
+        {
+            float x = (Hash01(i * 4.0f + 1.0f) - 0.5f) * 30.0f;
+            float z = -2.0f - Hash01(i * 4.0f + 2.0f) * 34.0f;
+            float fall = 0.5f + Hash01(i * 4.0f + 3.0f) * 0.9f;
+            float y = 11.0f - fmodf(Hash01(i * 4.0f + 4.0f) * 12.0f + time * fall, 12.0f);
 
+            DrawCubeV(
+                {x + sinf(time * 0.7f + i) * 0.3f, y, z},
+                {0.07f, 0.07f, 0.07f},
+                Fade(WHITE, 0.85f)
+            );
+        }
+    }
+}
+
+// ---- sky used by the outdoor and space ranges ----
+static void DrawSkyBackdrop(const Range& range)
+{
+    const int slabs = 14;
+
+    // Stacked bands fake a gradient. Each band sits a hair behind the one
+    // below it, so overlaps never flicker.
+    for (int i = 0; i < slabs; i++)
+    {
+        float f = i / (slabs - 1.0f);
+        Color c = MixColor(range.skyHorizon, range.skyTop, powf(f, 0.7f));
+
+        DrawCubeV(
+            {0.0f, -1.0f + i * 9.0f + 5.0f, -150.0f - i * 0.3f},
+            {700.0f, 10.0f, 0.5f},
+            c
+        );
+    }
+
+    Color mid = MixColor(range.skyHorizon, range.skyTop, 0.5f);
+
+    DrawCubeV({0.0f, 140.0f, -50.0f}, {700.0f, 1.0f, 500.0f}, range.skyTop);
+    DrawCubeV({-350.0f, 60.0f, -50.0f}, {1.0f, 200.0f, 500.0f}, mid);
+    DrawCubeV({350.0f, 60.0f, -50.0f}, {1.0f, 200.0f, 500.0f}, mid);
+    DrawCubeV({0.0f, 60.0f, 250.0f}, {700.0f, 200.0f, 1.0f}, mid);
+}
+
+// ---- outdoor ranges ----
+static void DrawOutdoorRange(const Range& range, Color strip, float time)
+{
+    DrawSkyBackdrop(range);
+
+    // Ground, earth berms and the lane you shoot down.
+    DrawCubeV({0.0f, -1.25f, -50.0f}, {700.0f, 0.5f, 500.0f}, range.floor);
+    DrawCubeV({-17.5f, 0.3f, -16.0f}, {3.0f, 2.6f, 46.0f}, range.wall);
+    DrawCubeV({17.5f, 0.3f, -16.0f}, {3.0f, 2.6f, 46.0f}, range.wall);
+
+    DrawCubeV(
+        {0.0f, -0.995f, -16.0f}, {14.0f, 0.01f, 46.0f},
+        MixColor(range.floor, BLACK, 0.12f)
+    );
+
+    DrawCubeV({-5.0f, -0.985f, -20.0f}, {0.12f, 0.02f, 38.0f}, strip);
+    DrawCubeV({5.0f, -0.985f, -20.0f}, {0.12f, 0.02f, 38.0f}, strip);
+
+    for (int k = 0; k < 5; k++)
+        DrawCubeV({0.0f, -0.985f, -5.0f - k * 8.0f}, {10.0f, 0.02f, 0.12f}, strip);
+
+    // Distant mountains (low-poly cones).
+    for (int i = 0; i < 10; i++)
+    {
+        float h = 16.0f + Hash01(i * 7.1f) * 34.0f;
+        float x = -170.0f + i * 38.0f + Hash01(i * 3.3f) * 12.0f;
+        float z = -110.0f - Hash01(i * 5.9f) * 20.0f;
+
+        Color m = MixColor(range.panel, range.skyHorizon, 0.18f + 0.25f * Hash01(i * 2.2f));
+
+        DrawCylinderEx({x, -1.0f, z}, {x, -1.0f + h, z}, h * 1.15f, 0.0f, 5, m);
+    }
+
+    // The sun: high and bright by day, low and orange at dusk.
+    if (range.clouds)
+        DrawSphere({50.0f, 75.0f, -140.0f}, 8.0f, range.stripPeak);
+    else
+        DrawSphere({30.0f, 22.0f, -138.0f}, 12.0f, range.stripPeak);
+
+    if (range.clouds)
+    {
+        Color cloud = Color{255, 255, 255, 255};
+
+        for (int i = 0; i < 8; i++)
+        {
+            float x = fmodf(i * 55.0f + time * 1.5f, 440.0f) - 220.0f;
+            float y = 48.0f + Hash01(i * 9.7f) * 30.0f;
+            float z = -125.0f - Hash01(i * 1.9f) * 15.0f;
+
+            DrawCubeV({x, y, z}, {30.0f, 3.5f, 10.0f}, cloud);
+            DrawCubeV({x + 8.0f, y + 2.5f, z}, {18.0f, 3.0f, 9.0f}, cloud);
+            DrawCubeV({x - 9.0f, y + 1.5f, z}, {14.0f, 2.5f, 8.0f}, cloud);
+        }
+    }
+}
+
+// ---- space platform ----
+static void DrawSpaceRange(const Range& range, Color strip, float time)
+{
+    DrawSkyBackdrop(range);
+
+    // Stars scattered all around.
+    for (int i = 0; i < 160; i++)
+    {
+        float theta = Hash01(i * 3.0f + 1.0f) * 2.0f * PI;
+        float phi = acosf(1.0f - 2.0f * Hash01(i * 3.0f + 2.0f));
+        float size = 0.5f + Hash01(i * 3.0f + 3.0f) * 0.9f;
+
+        float twinkle = 0.55f + 0.45f * sinf(time * (1.0f + Hash01((float)i)) * 2.0f + i);
+
+        DrawCubeV(
+            {120.0f * sinf(phi) * cosf(theta),
+             2.0f + 120.0f * cosf(phi),
+             120.0f * sinf(phi) * sinf(theta)},
+            {size, size, size},
+            Fade(WHITE, twinkle)
+        );
+    }
+
+    // Ringed planet, shaded with stacked offset spheres.
+    Vector3 planet = {-75.0f, 38.0f, -130.0f};
+
+    DrawSphere(planet, 30.0f, MixColor(range.panel, BLACK, 0.35f));
+    DrawSphere({planet.x - 5.0f, planet.y + 5.0f, planet.z + 4.0f}, 26.0f, range.panel);
+    DrawSphere({planet.x - 10.0f, planet.y + 10.0f, planet.z + 8.0f}, 17.0f, MixColor(range.panel, WHITE, 0.25f));
+
+    for (int i = 0; i < 6; i++)
+        DrawCircle3D(planet, 40.0f + i * 2.2f, {1.0f, 0.0f, 0.0f}, 72.0f, Fade(range.stripPeak, 0.8f - i * 0.1f));
+
+    // The floating platform.
+    DrawCubeV({0.0f, -1.25f, -16.0f}, {34.0f, 0.5f, 46.0f}, range.floor);
+
+    DrawCubeV({-16.9f, -0.98f, -16.0f}, {0.2f, 0.06f, 46.0f}, strip);
+    DrawCubeV({16.9f, -0.98f, -16.0f}, {0.2f, 0.06f, 46.0f}, strip);
+    DrawCubeV({0.0f, -0.98f, -38.9f}, {34.0f, 0.06f, 0.2f}, strip);
+    DrawCubeV({0.0f, -0.985f, -16.0f}, {0.1f, 0.02f, 46.0f}, Fade(strip, 0.5f));
+
+    const float pylonZ[4] = {-3.0f, -15.0f, -27.0f, -38.0f};
+
+    for (int i = 0; i < 4; i++)
+    {
+        for (int side = -1; side <= 1; side += 2)
+        {
+            DrawCubeV({side * 16.6f, 0.4f, pylonZ[i]}, {0.35f, 2.8f, 0.35f}, range.wall);
+            DrawSphere({side * 16.6f, 2.0f, pylonZ[i]}, 0.28f, strip);
+        }
+    }
+}
+
+void DrawEnvironment(const Range& range, float glow, float time)
+{
+    Color strip = MixColor(range.stripBase, range.stripPeak, glow);
+
+    if (range.style == 1)
+        DrawOutdoorRange(range, strip, time);
+    else if (range.style == 2)
+        DrawSpaceRange(range, strip, time);
+    else
+        DrawIndoorRange(range, strip, glow, time);
+}
+
+// ---- targets ----
+static int ShapeSegments()
+{
+    const int segmentOptions[] = {16, 24, 36, 48};
+
+    return segmentOptions[graphicsQuality];
+}
+
+static void DrawTargets3D()
+{
     int active = GetActiveTargetCount();
+    int segments = ShapeSegments();
 
     // Targets stay hidden during the 3-2-1 and pop in on GO.
     if (countdown <= 0.0f)
@@ -3829,8 +4424,7 @@ void DrawWorld()
             float t = std::min(1.0f, target.age / 0.15f);
             float eased = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
 
-            float r = target.radius * TargetScale(target) *
-                (0.25f + 0.75f * eased);
+            float r = target.radius * TargetScale(target) * (0.25f + 0.75f * eased);
 
             Color ring = palette.ring;
             Color core = palette.core;
@@ -3851,47 +4445,7 @@ void DrawWorld()
                 core = Color{210, 255, 220, 255};
             }
 
-            DrawCylinderEx(
-                {p.x, p.y, p.z + 0.12f},
-                {p.x, p.y, p.z + 0.04f},
-                r + 0.08f,
-                r + 0.08f,
-                segments,
-                palette.outer
-            );
-
-            DrawCylinderEx(
-                {p.x, p.y, p.z + 0.20f},
-                {p.x, p.y, p.z + 0.13f},
-                r * 0.78f,
-                r * 0.78f,
-                segments,
-                ring
-            );
-
-            DrawCylinderEx(
-                {p.x, p.y, p.z + 0.28f},
-                {p.x, p.y, p.z + 0.21f},
-                r * 0.50f,
-                r * 0.50f,
-                segments,
-                palette.inner
-            );
-
-            DrawCylinderEx(
-                {p.x, p.y, p.z + 0.36f},
-                {p.x, p.y, p.z + 0.29f},
-                r * 0.23f,
-                r * 0.23f,
-                segments,
-                core
-            );
-
-            DrawSphere(
-                {p.x, p.y, p.z + 0.39f},
-                r * 0.07f,
-                palette.dot
-            );
+            DrawTargetShape3D(p, r, targetShape, palette, ring, core, 1.0f, segments);
 
             // Expanding ring when a target appears.
             if (target.age < 0.35f)
@@ -3909,10 +4463,90 @@ void DrawWorld()
         }
     }
 
+    // Broken targets swell and fade away.
+    for (int i = 0; i < MAX_GHOSTS; i++)
+    {
+        const HitGhost& ghost = ghosts[i];
+
+        if (ghost.age >= 0.3f)
+            continue;
+
+        float progress = ghost.age / 0.3f;
+        const TargetPalette& palette = targetPalettes[ghost.type];
+
+        DrawTargetShape3D(
+            {ghost.position.x, ghost.position.y, ghost.position.z + 0.45f},
+            ghost.radius * (1.0f + progress * 0.55f),
+            targetShape, palette, palette.ring, palette.core,
+            (1.0f - progress) * 0.8f, segments
+        );
+    }
+}
+
+void DrawWorld()
+{
+    BeginMode3D(camera);
+
+    DrawEnvironment(ranges[currentRange], worldGlow, (float)GetTime());
+    DrawTargets3D();
     DrawParticles();
 
     EndMode3D();
 }
+
+// ---- live preview used by the Customize screen ----
+void DrawRangePreview(int rangeIndex, bool showTypes)
+{
+    float time = (float)GetTime();
+
+    // A slow look-around so you can judge the range.
+    float yaw = sinf(time * 0.35f) * 0.22f;
+
+    Camera3D preview = {};
+    preview.position = {0.0f, 2.0f, 0.0f};
+    preview.target = {sinf(yaw) * 20.0f, 2.3f, -cosf(yaw) * 20.0f};
+    preview.up = {0.0f, 1.0f, 0.0f};
+    preview.fovy = 75.0f;
+    preview.projection = CAMERA_PERSPECTIVE;
+
+    ClearBackground(BLACK);
+
+    BeginMode3D(preview);
+
+    DrawEnvironment(ranges[rangeIndex], 0.25f + 0.2f * sinf(time * 1.2f), time);
+
+    int segments = ShapeSegments();
+
+    if (showTypes)
+    {
+        // Normal, gold and decoy side by side.
+        for (int i = 0; i < 3; i++)
+        {
+            const TargetPalette& palette = targetPalettes[i];
+
+            Vector3 p = {-4.6f + i * 4.6f, 3.4f + sinf(time * 1.3f + i) * 0.3f, -18.0f};
+
+            DrawTargetShape3D(p, 1.25f, targetShape, palette, palette.ring, palette.core, 1.0f, segments);
+        }
+    }
+    else
+    {
+        const float xs[5] = {-9.0f, -4.5f, 0.0f, 4.5f, 9.0f};
+        const float ys[5] = {2.2f, 4.6f, 3.2f, 5.0f, 2.6f};
+
+        for (int i = 0; i < 5; i++)
+        {
+            const TargetPalette& palette = targetPalettes[TT_NORMAL];
+
+            Vector3 p = {xs[i], ys[i] + sinf(time * 1.3f + i) * 0.3f, -18.0f};
+
+            DrawTargetShape3D(p, 0.85f, targetShape, palette, palette.ring, palette.core, 1.0f, segments);
+        }
+    }
+
+    EndMode3D();
+}
+
 
 // ============================================================
 // HUD
@@ -4041,6 +4675,11 @@ void DrawCountdown()
             TextFormat("DIFFICULTY: %s", difficultyNames[difficulty]),
             cx, cy + 232.0f, 14, TEXT_GREY
         );
+
+        DrawTextCentered(
+            TextFormat("RANGE: %s", ranges[currentRange].name),
+            cx, cy + 254.0f, 14, TEXT_GREY
+        );
     }
     else if (goFlash > 0.0f)
     {
@@ -4066,7 +4705,14 @@ void DrawHUD()
     DrawRectangle(15, 15, 270, 170, Fade(BLACK, 0.65f));
     DrawRectangle(15, 15, 3, 170, RED_MAIN);
 
-    DrawTextCustom(TextFormat("SCORE  %i", score), 30, 24, 26, WHITE);
+    // Score counts up smoothly and pulses when you hit.
+    float scoreSize = 26.0f * (1.0f + 0.22f * scoreBump);
+
+    DrawTextCustom(
+        TextFormat("SCORE  %i", (int)(displayScore + 0.5f)),
+        30, 24.0f - (scoreSize - 26.0f) * 0.4f, scoreSize,
+        MixColor(WHITE, GOLD_TARGET, scoreBump * 0.7f)
+    );
 
     if (!tracking)
     {
@@ -4237,32 +4883,6 @@ void DrawHUD()
 // MAIN MENU
 // ============================================================
 
-// Compact level / rank / XP bar used on the menu.
-void DrawLevelCard(float x, float y, float width)
-{
-    int into = 0;
-    int needed = 1;
-    int level = GetLevelFromXP(totalXP, &into, &needed);
-
-    DrawTextCustom(TextFormat("LEVEL %i", level), x, y, 30, WHITE);
-
-    DrawTextCustom(
-        GetRankTitle(level),
-        x + MeasureCustomText(TextFormat("LEVEL %i", level), 30) + 14.0f,
-        y + 10.0f, 16, RED_GLOW
-    );
-
-    float fill = std::clamp((float)into / (float)needed, 0.0f, 1.0f);
-
-    DrawRectangle((int)x, (int)(y + 42), (int)width, 8, Color{45, 45, 45, 255});
-    DrawRectangle((int)x, (int)(y + 42), (int)(width * fill), 8, RED_MAIN);
-
-    DrawTextCustom(
-        TextFormat("%i / %i XP", into, needed),
-        x, y + 58, 13, TEXT_GREY
-    );
-}
-
 static int DailiesCompleted()
 {
     int count = 0;
@@ -4273,109 +4893,647 @@ static int DailiesCompleted()
     return count;
 }
 
+// ---- attract mode ----------------------------------------------------------
+// A ghost crosshair "plays" in the background: it glides to a floating target,
+// shoots it, and moves on. Uses your own target shape and colour.
+struct MenuTarget
+{
+    float x, y, radius, phase, age, respawn;
+    bool alive;
+};
+
+struct MenuBurst
+{
+    Vector2 position;
+    float radius;
+    float age;
+};
+
+static MenuTarget menuTargets[6];
+static MenuBurst menuBursts[8];
+static Vector2 ghostPosition = {0.0f, 0.0f};
+static int ghostAim = -1;
+static float ghostWait = 1.0f;
+static float ghostFlash = 0.0f;
+static bool attractReady = false;
+
+static void RespawnMenuTarget(MenuTarget& target, float width, float height)
+{
+    float scale = std::max(0.8f, height / 720.0f);
+
+    target.x = RandomFloat(0.05f, 0.95f) * width;
+    target.y = RandomFloat(0.18f, 0.88f) * height;
+    target.radius = RandomFloat(26.0f, 46.0f) * scale;
+    target.phase = RandomFloat(0.0f, 6.28f);
+    target.age = 0.0f;
+    target.respawn = 0.0f;
+    target.alive = true;
+}
+
+static void DrawAttractMode(float width, float height, float deltaTime)
+{
+    if (!attractReady)
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            RespawnMenuTarget(menuTargets[i], width, height);
+            menuTargets[i].age = -0.15f * i;   // pop in one after another
+        }
+
+        for (int i = 0; i < 8; i++)
+            menuBursts[i].age = 99.0f;
+
+        ghostPosition = {width * 0.5f, height * 0.5f};
+        attractReady = true;
+    }
+
+    float time = (float)GetTime();
+    const TargetPalette& palette = targetPalettes[TT_NORMAL];
+
+    for (int i = 0; i < 6; i++)
+    {
+        MenuTarget& target = menuTargets[i];
+
+        if (!target.alive)
+        {
+            target.respawn -= deltaTime;
+
+            if (target.respawn <= 0.0f)
+                RespawnMenuTarget(target, width, height);
+
+            continue;
+        }
+
+        target.age += deltaTime;
+
+        if (target.age <= 0.0f)
+            continue;
+
+        Vector2 center = {target.x, target.y + sinf(time * 0.9f + target.phase) * 7.0f};
+        float pop = EaseOutBack(target.age / 0.4f);
+
+        DrawTargetShape2D(center, target.radius * pop, targetShape, palette, 0.5f);
+    }
+
+    // Choose something to shoot at.
+    if (ghostAim < 0 || !menuTargets[ghostAim].alive)
+    {
+        ghostAim = -1;
+
+        int start = GetRandomValue(0, 5);
+
+        for (int k = 0; k < 6; k++)
+        {
+            int index = (start + k) % 6;
+
+            if (menuTargets[index].alive && menuTargets[index].age > 0.3f)
+            {
+                ghostAim = index;
+                break;
+            }
+        }
+    }
+
+    if (ghostAim >= 0)
+    {
+        MenuTarget& target = menuTargets[ghostAim];
+
+        Vector2 aim = {target.x, target.y + sinf(time * 0.9f + target.phase) * 7.0f};
+
+        ghostPosition.x += (aim.x - ghostPosition.x) * std::min(1.0f, deltaTime * 4.0f);
+        ghostPosition.y += (aim.y - ghostPosition.y) * std::min(1.0f, deltaTime * 4.0f);
+
+        ghostWait -= deltaTime;
+
+        float dx = aim.x - ghostPosition.x;
+        float dy = aim.y - ghostPosition.y;
+
+        if (ghostWait <= 0.0f && dx * dx + dy * dy < 100.0f && target.age > 0.5f)
+        {
+            target.alive = false;
+            target.respawn = 0.8f + RandomFloat(0.0f, 0.8f);
+
+            for (int i = 0; i < 8; i++)
+            {
+                if (menuBursts[i].age >= 0.5f)
+                {
+                    menuBursts[i] = {aim, target.radius, 0.0f};
+                    break;
+                }
+            }
+
+            ghostFlash = 1.0f;
+            ghostWait = 0.25f;
+            ghostAim = -1;
+        }
+    }
+
+    // Hit bursts.
+    for (int i = 0; i < 8; i++)
+    {
+        MenuBurst& burst = menuBursts[i];
+
+        burst.age += deltaTime;
+
+        if (burst.age >= 0.5f)
+            continue;
+
+        float progress = burst.age / 0.5f;
+        float radius = burst.radius * (1.0f + progress * 1.4f);
+
+        DrawCircleLines((int)burst.position.x, (int)burst.position.y, radius, Fade(RED_GLOW, (1.0f - progress) * 0.8f));
+        DrawCircleLines((int)burst.position.x, (int)burst.position.y, radius * 0.7f, Fade(WHITE, (1.0f - progress) * 0.5f));
+
+        for (int k = 0; k < 8; k++)
+        {
+            float angle = k * PI / 4.0f;
+            float inner = burst.radius * (0.6f + progress * 1.2f);
+            float outer = inner + 10.0f;
+
+            DrawLineEx(
+                {burst.position.x + cosf(angle) * inner, burst.position.y + sinf(angle) * inner},
+                {burst.position.x + cosf(angle) * outer, burst.position.y + sinf(angle) * outer},
+                2.0f, Fade(RED_GLOW, 1.0f - progress)
+            );
+        }
+    }
+
+    // The ghost crosshair.
+    ghostFlash = std::max(0.0f, ghostFlash - deltaTime * 4.0f);
+
+    float gap = 6.0f + 6.0f * ghostFlash;
+    float length = 12.0f;
+    Color crosshair = Fade(MixColor(RED_GLOW, WHITE, ghostFlash), 0.9f);
+    Vector2 g = ghostPosition;
+
+    DrawLineEx({g.x - gap - length, g.y}, {g.x - gap, g.y}, 2.0f, crosshair);
+    DrawLineEx({g.x + gap, g.y}, {g.x + gap + length, g.y}, 2.0f, crosshair);
+    DrawLineEx({g.x, g.y - gap - length}, {g.x, g.y - gap}, 2.0f, crosshair);
+    DrawLineEx({g.x, g.y + gap}, {g.x, g.y + gap + length}, 2.0f, crosshair);
+    DrawCircleV(g, 1.8f, crosshair);
+}
+
+// ---- menu widgets ------------------------------------------------------------
+static bool NavTab(const char* text, float x, float y, float width, float height, bool badge)
+{
+    Rectangle bounds = {x, y, width, height};
+    bool hovered = CheckCollisionPointRec(GetMousePosition(), bounds);
+
+    float hover = HoverAnim(UiKey(text, x, y), hovered);
+    float textWidth = MeasureCustomText(text, 17);
+
+    DrawTextCustom(
+        text,
+        x + (width - textWidth) * 0.5f,
+        y + (height - 17.0f) * 0.5f - hover * 1.5f,
+        17.0f,
+        MixColor(TEXT_GREY, WHITE, hover)
+    );
+
+    // Underline grows out from the middle.
+    float lineWidth = (textWidth + 6.0f) * hover;
+
+    DrawRectangle(
+        (int)(x + (width - lineWidth) * 0.5f),
+        (int)(y + height - 6.0f),
+        (int)lineWidth, 2, RED_MAIN
+    );
+
+    if (badge)
+    {
+        float pulse = 0.5f + 0.5f * sinf((float)GetTime() * 4.0f);
+
+        DrawCircleV({x + (width + textWidth) * 0.5f + 5.0f, y + 12.0f}, 4.0f + pulse * 1.5f, Fade(RED_MAIN, 0.4f + 0.6f * pulse));
+        DrawCircleV({x + (width + textWidth) * 0.5f + 5.0f, y + 12.0f}, 3.0f, RED_GLOW);
+    }
+
+    return hovered && inputLockTimer <= 0.0f && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+}
+
+static void DrawPanelFrame(Rectangle bounds, float amount, bool highlight)
+{
+    DrawRectangleRec(bounds, Alpha(Fade(BLACK, highlight ? 0.72f : 0.58f), amount));
+    DrawRectangle((int)bounds.x, (int)bounds.y, 3, (int)bounds.height, Alpha(RED_MAIN, amount));
+
+    DrawRectangle(
+        (int)bounds.x, (int)bounds.y, (int)bounds.width, 1,
+        Alpha(highlight ? RED_MAIN : RED_DARK, amount)
+    );
+}
+
+// The big call-to-action. Pulses, shines and grows when hovered.
+static bool DrawPlayButton(Rectangle rect, const char* subtitle, float intro)
+{
+    float time = (float)GetTime();
+
+    rect.x -= (1.0f - intro) * 70.0f;
+
+    bool hovered = intro > 0.85f && CheckCollisionPointRec(GetMousePosition(), rect);
+    float hover = HoverAnim(UiKey("PLAY_HERO", rect.x, rect.y), hovered);
+    float pulse = 0.5f + 0.5f * sinf(time * 2.4f);
+
+    float grow = hover * 8.0f;
+    Rectangle b = {rect.x - grow * 0.5f, rect.y - grow * 0.5f, rect.width + grow, rect.height + grow};
+
+    // Soft pulsing glow behind the button.
+    float halo = 6.0f + pulse * 6.0f + hover * 6.0f;
+
+    DrawRectangleRec(
+        {b.x - halo, b.y - halo, b.width + halo * 2.0f, b.height + halo * 2.0f},
+        Alpha(Fade(RED_MAIN, 0.10f + 0.08f * pulse + 0.12f * hover), intro)
+    );
+
+    DrawRectangleGradientH(
+        (int)b.x, (int)b.y, (int)b.width, (int)b.height,
+        Alpha(MixColor(RED_MAIN, BLACK, 0.10f), intro),
+        Alpha(MixColor(RED_DARK, RED_MAIN, 0.30f), intro)
+    );
+
+    // A shine sweeps across every couple of seconds.
+    BeginScissorMode((int)b.x, (int)b.y, (int)b.width, (int)b.height);
+
+    float sweep = fmodf(time * 0.5f, 2.0f);
+    float shineX = b.x - 120.0f + sweep * (b.width + 240.0f);
+
+    DrawRectangleGradientH((int)shineX, (int)b.y, 60, (int)b.height, Fade(WHITE, 0.0f), Fade(WHITE, 0.22f));
+    DrawRectangleGradientH((int)shineX + 60, (int)b.y, 60, (int)b.height, Fade(WHITE, 0.22f), Fade(WHITE, 0.0f));
+
+    EndScissorMode();
+
+    DrawRectangleLinesEx(b, 2.0f, Alpha(Fade(WHITE, 0.30f + 0.45f * hover), intro));
+
+    DrawTextCentered("PLAY", b.x + b.width * 0.5f - 14.0f, b.y + 8.0f, 42.0f, Alpha(WHITE, intro));
+    DrawTextCentered(subtitle, b.x + b.width * 0.5f - 14.0f, b.y + b.height - 28.0f, 14.0f, Alpha(Fade(WHITE, 0.85f), intro));
+
+    // Chevrons slide to the right.
+    float slide = hover * 6.0f + sinf(time * 5.0f) * 3.0f;
+
+    for (int i = 0; i < 3; i++)
+    {
+        float cx = b.x + b.width - 62.0f + i * 14.0f + slide;
+        float cy = b.y + b.height * 0.5f;
+
+        DrawLineEx({cx, cy - 11.0f}, {cx + 9.0f, cy}, 3.0f, Alpha(Fade(WHITE, 0.35f + 0.22f * i), intro));
+        DrawLineEx({cx + 9.0f, cy}, {cx, cy + 11.0f}, 3.0f, Alpha(Fade(WHITE, 0.35f + 0.22f * i), intro));
+    }
+
+    return hovered && inputLockTimer <= 0.0f && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+}
+
+static const char* menuTips[] =
+{
+    "Gold targets are worth 3x - hit them before they shrink away.",
+    "Blue decoys cost you points. Let them pass.",
+    "Aim for the centre: a bullseye scores 50% more.",
+    "Chain 5 hits in a row to raise your combo multiplier.",
+    "Flick mode trains fast, precise target switching.",
+    "Survival mode adds time for every hit. Stay accurate!",
+    "Finish the daily challenges for bonus XP.",
+    "Change the shooting range and target look in CUSTOMIZE.",
+    "Press R after a run to play again instantly.",
+    "Tracking mode: hold the mouse and stay locked on."
+};
+
 void DrawMenu()
 {
     DrawBackground();
 
-    int width = GetScreenWidth();
-    int height = GetScreenHeight();
+    float deltaTime = std::min(GetFrameTime(), 0.05f);
+    float width = (float)GetScreenWidth();
+    float height = (float)GetScreenHeight();
+    float time = (float)GetTime();
 
-    DrawTextCustom("AIM", 75, 140, 96, WHITE);
-    DrawTextCustom("TRAINER3D", 75, 240, 58, RED_MAIN);
+    DrawAttractMode(width, height, deltaTime);
+
+    // Soft shading keeps text readable over the moving targets.
+    DrawRectangleGradientH(0, 0, (int)(width * 0.55f), (int)height, Fade(BLACK, 0.55f), Fade(BLACK, 0.0f));
+    DrawRectangleGradientH((int)(width * 0.6f), 0, (int)(width * 0.4f), (int)height, Fade(BLACK, 0.0f), Fade(BLACK, 0.45f));
+
+    // ---- top bar: player badge + navigation ----
+    float barIntro = Intro(0.05f);
+
+    DrawRectangleGradientV(0, 0, (int)width, 84, Fade(BLACK, 0.75f * barIntro), Fade(BLACK, 0.0f));
+    DrawRectangle(0, 72, (int)(width * EaseOutCubic((screenTime - 0.1f) / 0.8f)), 1, Fade(RED_MAIN, 0.55f));
+
+    int into = 0;
+    int needed = 1;
+    int level = GetLevelFromXP(totalXP, &into, &needed);
+    float fill = std::clamp((float)into / (float)needed, 0.0f, 1.0f);
+
+    Vector2 badge = {56.0f, 38.0f - (1.0f - barIntro) * 24.0f};
+
+    DrawCircleV(badge, 27.0f, Alpha(Fade(BLACK, 0.65f), barIntro));
+    DrawRing(badge, 24.0f, 27.5f, 0.0f, 360.0f, 48, Fade(WHITE, 0.12f * barIntro));
+    DrawRing(badge, 24.0f, 27.5f, -90.0f, -90.0f + 360.0f * fill * barIntro, 48, Alpha(RED_MAIN, barIntro));
+
+    DrawTextCentered(TextFormat("%i", level), badge.x, badge.y - 12.0f, 24, Alpha(WHITE, barIntro));
+    DrawTextCustom(GetRankTitle(level), badge.x + 42.0f, badge.y - 19.0f, 18, Alpha(WHITE, barIntro));
+    DrawTextCustom(TextFormat("%i / %i XP", into, needed), badge.x + 42.0f, badge.y + 4.0f, 12, Alpha(TEXT_GREY, barIntro));
+
+    // Navigation tabs, right-aligned.
+    const char* tabNames[5] = {"MODES", "PROFILE", "CUSTOMIZE", "SETTINGS", "EXIT"};
+    float padding = width < 1100.0f ? 16.0f : 26.0f;
+    float tabWidths[5];
+    float totalTabs = 0.0f;
+
+    for (int i = 0; i < 5; i++)
+    {
+        tabWidths[i] = MeasureCustomText(tabNames[i], 17) + padding * 2.0f;
+        totalTabs += tabWidths[i];
+    }
+
+    float tabX = width - 24.0f - totalTabs;
+    bool dailyBadge = DailiesCompleted() < 3;
+
+    for (int i = 0; i < 5; i++)
+    {
+        float a = Intro(0.15f + i * 0.05f, 0.4f);
+        float yOffset = (1.0f - a) * -20.0f;
+
+        if (a > 0.6f &&
+            NavTab(tabNames[i], tabX, 18.0f + yOffset, tabWidths[i], 40.0f, i == 1 && dailyBadge))
+        {
+            if (i == 0) SetGameScreen(MODE_SELECT);
+            else if (i == 1) SetGameScreen(PROFILE_SCREEN);
+            else if (i == 2) SetGameScreen(CUSTOMIZE_SCREEN);
+            else if (i == 3) SetGameScreen(SETTINGS);
+            else shouldExit = true;
+        }
+
+        tabX += tabWidths[i];
+    }
+
+    // ---- hero: title and play button ----
+    float heroX = std::max(56.0f, width * 0.06f);
+    float heroTop = std::max(96.0f, (height - 380.0f) * 0.5f + 10.0f);
+
+    float labelIntro = Intro(0.10f);
+
+    DrawRectangle((int)heroX, (int)heroTop + 8, (int)(28.0f * labelIntro), 3, RED_MAIN);
 
     DrawTextCustom(
-        "A NEW GENERATION OF AIM TRAINING",
-        80, 320, 15, RED_GLOW
+        "FIRST PERSON AIM TRAINER",
+        heroX + 40.0f, heroTop, 14, Alpha(RED_GLOW, labelIntro)
     );
 
-    DrawRectangle(80, 360, 110, 3, RED_MAIN);
+    float aimIntro = Intro(0.15f, 0.55f);
+
+    DrawTextCustom(
+        "AIM",
+        heroX - (1.0f - aimIntro) * 90.0f, heroTop + 22.0f, 120,
+        Alpha(WHITE, aimIntro)
+    );
+
+    // TRAINER3D drops in letter by letter, then shimmers.
+    const char* title = "TRAINER3D";
+    const float titleSize = 66.0f;
+    char prefix[16];
+
+    for (int i = 0; title[i]; i++)
+    {
+        float a = EaseOutBack((screenTime - (0.30f + i * 0.045f)) / 0.45f);
+        float opacity = Intro(0.30f + i * 0.045f, 0.25f);
+
+        snprintf(prefix, sizeof(prefix), "%.*s", i, title);
+
+        float offsetX = i > 0 ? MeasureCustomText(prefix, titleSize) + TextSpacing(titleSize) : 0.0f;
+
+        char letter[2] = {title[i], 0};
+        float shimmer = 0.5f + 0.5f * sinf(time * 2.2f - i * 0.55f);
+
+        DrawTextCustom(
+            letter,
+            heroX + offsetX,
+            heroTop + 142.0f + (1.0f - a) * 45.0f,
+            titleSize,
+            Alpha(MixColor(RED_MAIN, WHITE, shimmer * 0.30f), opacity)
+        );
+    }
 
     DrawTextCustom(
         "PRECISION  //  SPEED  //  ACCURACY",
-        80, 385, 16, TEXT_GREY
+        heroX, heroTop + 222.0f, 16, Alpha(TEXT_GREY, Intro(0.65f))
     );
 
-    // Progress card: the thing that makes you want one more run.
-    DrawLevelCard(80, 450, 330);
+    const char* subtitle =
+        currentMode == GM_SURVIVAL
+            ? TextFormat("%s  -  %s", modeNames[currentMode], difficultyNames[difficulty])
+            : (timerEnabled
+                ? TextFormat("%s  -  %s  -  %.0fs", modeNames[currentMode], difficultyNames[difficulty], gameDuration)
+                : TextFormat("%s  -  %s  -  PRACTICE", modeNames[currentMode], difficultyNames[difficulty]));
 
-    DrawTextCustom(
-        TextFormat("DAILY CHALLENGES: %i / 3", DailiesCompleted()),
-        80, 535, 15, DailiesCompleted() == 3 ? GREEN : WHITE
-    );
-
-    DrawTextCustom(
-        TextFormat("DAY STREAK: %i", dayStreak),
-        80, 560, 15, dayStreak > 1 ? GOLD_TARGET : TEXT_GREY
-    );
-
-    DrawTextCustom(
-        "FIRST PERSON AIM TRAINING",
-        80, height - 65.0f, 15, TEXT_GREY
-    );
-
-    int menuX = width - 410;
-
-    DrawTextCustom("MAIN MENU", (float)menuX, 120, 32, RED_GLOW);
-    DrawTextCustom("SELECT AN OPTION", (float)menuX, 160, 15, TEXT_GREY);
-
-    DrawLine(menuX, 190, menuX + 320, 190, RED_DARK);
-
-    const float buttonHeight = 54.0f;
-    const float buttonStep = 62.0f;
-
-    if (RedButton(
-        TextFormat("PLAY  -  %s", modeNames[currentMode]),
-        {(float)menuX, 215, 330, buttonHeight}
-    ) || IsKeyPressed(KEY_ENTER))
+    if (DrawPlayButton({heroX, heroTop + 262.0f, 400.0f, 92.0f}, subtitle, Intro(0.55f, 0.6f)) ||
+        IsKeyPressed(KEY_ENTER))
         StartGame();
 
-    if (RedButton("GAME MODES", {(float)menuX, 215 + buttonStep, 330, buttonHeight}))
+    // "Change mode" text link.
+    Rectangle link = {heroX, heroTop + 368.0f, 150.0f, 24.0f};
+    float linkIntro = Intro(0.85f);
+    bool linkHovered = linkIntro > 0.8f && CheckCollisionPointRec(GetMousePosition(), link);
+    float linkHover = HoverAnim(UiKey("CHANGE_MODE", link.x, link.y), linkHovered);
+
+    DrawTextCustom(
+        "CHANGE MODE",
+        heroX + linkHover * 5.0f, heroTop + 370.0f, 15,
+        Alpha(MixColor(TEXT_GREY, WHITE, linkHover), linkIntro)
+    );
+
+    DrawTextCustom(
+        ">",
+        heroX + 106.0f + linkHover * 9.0f, heroTop + 370.0f, 15,
+        Alpha(RED_GLOW, linkIntro)
+    );
+
+    if (linkHovered && inputLockTimer <= 0.0f && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         SetGameScreen(MODE_SELECT);
 
-    if (RedButton("PROFILE", {(float)menuX, 215 + buttonStep * 2, 330, buttonHeight}))
+    // ---- right: daily challenges + personal best ----
+    float panelWidth = std::min(400.0f, width * 0.33f);
+    float panelX = width - panelWidth - 36.0f;
+
+    float dailyIntro = Intro(0.35f, 0.55f);
+    Rectangle daily = {panelX + (1.0f - dailyIntro) * 90.0f, heroTop + 4.0f, panelWidth, 184.0f};
+    bool dailyHovered = dailyIntro > 0.85f && CheckCollisionPointRec(GetMousePosition(), daily);
+
+    DrawPanelFrame(daily, dailyIntro, dailyHovered);
+
+    DrawTextCustom("DAILY CHALLENGES", daily.x + 18.0f, daily.y + 12.0f, 15, Alpha(RED_GLOW, dailyIntro));
+
+    const char* countText = TextFormat("%i / 3", DailiesCompleted());
+
+    DrawTextCustom(
+        countText,
+        daily.x + daily.width - MeasureCustomText(countText, 15) - 16.0f,
+        daily.y + 12.0f, 15,
+        Alpha(DailiesCompleted() == 3 ? GREEN : WHITE, dailyIntro)
+    );
+
+    for (int i = 0; i < 3; i++)
+    {
+        float rowY = daily.y + 44.0f + i * 34.0f;
+        char text[80];
+
+        DailyText(i, text, sizeof(text));
+
+        Rectangle box = {daily.x + 18.0f, rowY + 2.0f, 16.0f, 16.0f};
+
+        if (dailyDone[i])
+        {
+            DrawRectangleRec(box, Alpha(GREEN, dailyIntro));
+            DrawLineEx({box.x + 3.0f, box.y + 8.0f}, {box.x + 7.0f, box.y + 12.0f}, 2.0f, Alpha(BLACK, dailyIntro));
+            DrawLineEx({box.x + 7.0f, box.y + 12.0f}, {box.x + 13.0f, box.y + 4.0f}, 2.0f, Alpha(BLACK, dailyIntro));
+        }
+        else
+        {
+            DrawRectangleLinesEx(box, 2.0f, Alpha(TEXT_GREY, dailyIntro));
+        }
+
+        DrawTextCustom(text, daily.x + 46.0f, rowY, 13, Alpha(dailyDone[i] ? GREEN : WHITE, dailyIntro));
+
+        DrawTextCustom(
+            dailyDone[i] ? "DONE" : "+150 XP",
+            daily.x + 46.0f, rowY + 15.0f, 11,
+            Alpha(dailyDone[i] ? GREEN : GOLD_TARGET, dailyIntro)
+        );
+    }
+
+    long long secondsToReset = 86400LL - ((long long)::time(nullptr) % 86400LL);
+
+    DrawTextCustom(
+        TextFormat("RESETS IN %lldh %02lldm", secondsToReset / 3600, (secondsToReset % 3600) / 60),
+        daily.x + 18.0f, daily.y + daily.height - 24.0f, 12, Alpha(TEXT_GREY, dailyIntro)
+    );
+
+    if (dailyHovered)
+    {
+        DrawTextCustom(
+            "VIEW  >",
+            daily.x + daily.width - 70.0f, daily.y + daily.height - 24.0f, 12,
+            Alpha(RED_GLOW, dailyIntro)
+        );
+    }
+
+    if (dailyHovered && inputLockTimer <= 0.0f && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         SetGameScreen(PROFILE_SCREEN);
 
-    if (RedButton("CUSTOMIZE", {(float)menuX, 215 + buttonStep * 3, 330, buttonHeight}))
-        SetGameScreen(CUSTOMIZE_SCREEN);
+    // Personal best card.
+    float bestIntro = Intro(0.5f, 0.55f);
+    Rectangle best = {panelX + (1.0f - bestIntro) * 90.0f, daily.y + daily.height + 14.0f, panelWidth, 138.0f};
 
-    if (RedButton("SETTINGS", {(float)menuX, 215 + buttonStep * 4, 330, buttonHeight}))
-        SetGameScreen(SETTINGS);
+    DrawPanelFrame(best, bestIntro, false);
 
-    if (RedButton("EXIT GAME", {(float)menuX, 215 + buttonStep * 5, 330, buttonHeight}))
-        shouldExit = true;
+    DrawTextCustom("PERSONAL BEST", best.x + 18.0f, best.y + 12.0f, 15, Alpha(RED_GLOW, bestIntro));
 
     if (TimedSession())
     {
+        // The number counts up when the menu opens.
+        int shown = (int)(*BestRef() * EaseOutCubic((screenTime - 0.7f) / 1.0f));
+
+        DrawTextCustom(TextFormat("%i", shown), best.x + 18.0f, best.y + 36.0f, 46, Alpha(WHITE, bestIntro));
+
         DrawTextCustom(
             currentMode == GM_SURVIVAL
-                ? TextFormat("BEST SURVIVAL SCORE: %i", *BestRef())
-                : TextFormat("BEST %s (%.0fs): %i",
-                             modeNames[currentMode], gameDuration, *BestRef()),
-            (float)menuX, 595, 15, TEXT_GREY
+                ? TextFormat("%s", modeNames[currentMode])
+                : TextFormat("%s  -  %.0fs", modeNames[currentMode], gameDuration),
+            best.x + 18.0f, best.y + 86.0f, 12, Alpha(TEXT_GREY, bestIntro)
         );
     }
     else
     {
-        DrawTextCustom(
-            "PRACTICE MODE (NO TIMER)",
-            (float)menuX, 595, 15, TEXT_GREY
-        );
+        DrawTextCustom("PRACTICE", best.x + 18.0f, best.y + 40.0f, 34, Alpha(WHITE, bestIntro));
+        DrawTextCustom("TIMER IS OFF - NO HIGH SCORES", best.x + 18.0f, best.y + 86.0f, 12, Alpha(TEXT_GREY, bestIntro));
     }
+
+    float colWidth = (panelWidth - 36.0f) / 3.0f;
+
+    const char* labels[3] = {"SESSIONS", "ACCURACY", "DAY STREAK"};
+
+    const char* values[3] =
+    {
+        TextFormat("%i", sessionsPlayed),
+        TextFormat("%.0f%%", lifetimeShots > 0 ? (float)lifetimeHits / lifetimeShots * 100.0f : 0.0f),
+        TextFormat("%i", dayStreak)
+    };
+
+    // TextFormat shares buffers, so copy the values before drawing.
+    char valueCopies[3][24];
+
+    for (int i = 0; i < 3; i++)
+        snprintf(valueCopies[i], sizeof(valueCopies[i]), "%s", values[i]);
+
+    for (int i = 0; i < 3; i++)
+    {
+        float x = best.x + 18.0f + i * colWidth;
+
+        DrawTextCustom(valueCopies[i], x, best.y + best.height - 44.0f, 20, Alpha(i == 2 && dayStreak > 1 ? GOLD_TARGET : WHITE, bestIntro));
+        DrawTextCustom(labels[i], x, best.y + best.height - 20.0f, 11, Alpha(TEXT_GREY, bestIntro));
+    }
+
+    // ---- footer ----
+    int tipIndex = (int)(time / 7.0f) % (int)(sizeof(menuTips) / sizeof(menuTips[0]));
+    float tipPhase = fmodf(time, 7.0f) / 7.0f;
+    float tipAlpha = std::min(1.0f, std::min(tipPhase * 8.0f, (1.0f - tipPhase) * 8.0f));
+
+    DrawTextCentered(
+        TextFormat("TIP  -  %s", menuTips[tipIndex]),
+        width * 0.5f, height - 62.0f, 14,
+        Alpha(TEXT_GREY, tipAlpha * Intro(1.0f))
+    );
+
+    DrawTextCustom("VERSION 3.2", 24.0f, height - 30.0f, 12, Alpha(TEXT_GREY, 0.7f));
 
     DrawTextCustom(
         "PRESS ENTER TO PLAY",
-        (float)menuX, 620, 13, TEXT_GREY
-    );
-
-    DrawTextCustom(
-        "VERSION 3.1",
-        (float)menuX, height - 55.0f, 13, TEXT_GREY
+        width - 24.0f - MeasureCustomText("PRESS ENTER TO PLAY", 12), height - 30.0f, 12,
+        Alpha(TEXT_GREY, 0.7f)
     );
 }
 
 // ============================================================
 // MODE SELECT
 // ============================================================
+
+// Little animated icon for each mode card.
+static void DrawModeIcon(int mode, Vector2 c, float time, float amount)
+{
+    const TargetPalette& palette = targetPalettes[TT_NORMAL];
+
+    if (mode == GM_CLASSIC)
+    {
+        DrawTargetShape2D({c.x - 14.0f, c.y + 8.0f}, 10.0f, targetShape, palette, amount);
+        DrawTargetShape2D({c.x + 12.0f, c.y + 10.0f}, 12.0f, targetShape, palette, amount);
+        DrawTargetShape2D({c.x, c.y - 12.0f}, 11.0f, targetShape, palette, amount);
+    }
+    else if (mode == GM_FLICK)
+    {
+        float jump = sinf(time * 3.0f) > 0.0f ? 14.0f : -14.0f;
+
+        DrawTargetShape2D({c.x + jump, c.y}, 14.0f, targetShape, palette, amount);
+
+        DrawLineEx({c.x - 22.0f, c.y + 24.0f}, {c.x + 22.0f, c.y + 24.0f}, 2.0f, Fade(WHITE, 0.4f * amount));
+    }
+    else if (mode == GM_SURVIVAL)
+    {
+        float fillAngle = 360.0f * (0.5f + 0.5f * sinf(time * 1.4f));
+
+        DrawRing(c, 15.0f, 20.0f, 0.0f, 360.0f, 40, Fade(WHITE, 0.12f * amount));
+        DrawRing(c, 15.0f, 20.0f, -90.0f, -90.0f + fillAngle, 40, Fade(RED_MAIN, amount));
+        DrawCircleV(c, 4.0f, Fade(WHITE, amount));
+    }
+    else
+    {
+        Vector2 p = {c.x + cosf(time * 1.6f) * 16.0f, c.y + sinf(time * 3.2f) * 9.0f};
+
+        for (int i = 3; i >= 1; i--)
+        {
+            Vector2 trail = {c.x + cosf(time * 1.6f - i * 0.18f) * 16.0f, c.y + sinf((time - i * 0.06f) * 3.2f) * 9.0f};
+
+            DrawCircleV(trail, 6.0f, Fade(RED_GLOW, 0.12f * (4 - i) * amount));
+        }
+
+        DrawTargetShape2D(p, 11.0f, targetShape, palette, amount);
+    }
+}
 
 void DrawModeSelect()
 {
@@ -4384,9 +5542,12 @@ void DrawModeSelect()
     float width = (float)GetScreenWidth();
     float height = (float)GetScreenHeight();
     float cx = width / 2.0f;
+    float time = (float)GetTime();
 
-    DrawTextCentered("SELECT MODE", cx, 22, 36, RED_GLOW);
-    DrawTextCentered("CHOOSE YOUR CHALLENGE", cx, 65, 15, TEXT_GREY);
+    float titleIntro = Intro(0.0f, 0.5f);
+
+    DrawTextCentered("SELECT MODE", cx, 22.0f - (1.0f - titleIntro) * 20.0f, 36, Alpha(RED_GLOW, titleIntro));
+    DrawTextCentered("CHOOSE YOUR CHALLENGE", cx, 65, 15, Alpha(TEXT_GREY, titleIntro));
 
     // Difficulty and duration quick settings.
     const float optionWidth = 300.0f;
@@ -4429,46 +5590,59 @@ void DrawModeSelect()
 
     for (int m = 0; m < GM_COUNT; m++)
     {
+        float a = Intro(0.10f + m * 0.07f, 0.45f);
+
         float x = gridX + (m % 2) * (cardWidth + gap);
-        float y = gridY + (m / 2) * (cardHeight + gap);
+        float y = gridY + (m / 2) * (cardHeight + gap) + (1.0f - a) * 34.0f;
 
         Rectangle card = {x, y, cardWidth, cardHeight};
 
-        bool hovered = CheckCollisionPointRec(mouse, card);
+        bool hovered = a > 0.8f && CheckCollisionPointRec(mouse, card);
+        float hover = HoverAnim(UiKey(modeNames[m], x, gridY), hovered);
 
-        DrawRectangleRec(card, Fade(BLACK, 0.7f));
+        // Cards lift slightly on hover.
+        card.y -= hover * 5.0f;
+        y = card.y;
+
+        DrawRectangleRec(card, Alpha(Fade(BLACK, 0.7f), a));
+        DrawRectangleRec(card, Alpha(Fade(RED_MAIN, 0.12f * hover), a));
 
         DrawRectangleLinesEx(
             card,
-            hovered ? 3.0f : 1.0f,
-            hovered ? RED_MAIN : (m == currentMode ? RED_DARK : Color{50, 50, 50, 255})
+            1.0f + hover * 2.0f,
+            Alpha(
+                MixColor(m == currentMode ? RED_DARK : Color{50, 50, 50, 255}, RED_MAIN, hover),
+                a
+            )
         );
 
-        DrawTextCustom(modeNames[m], x + 22, y + 18, 30, hovered ? RED_MAIN : WHITE);
-        DrawTextCustom(modeTaglines[m], x + 22, y + 56, 13, RED_GLOW);
+        DrawTextCustom(modeNames[m], x + 22, y + 18, 30, Alpha(MixColor(WHITE, RED_MAIN, hover), a));
+        DrawTextCustom(modeTaglines[m], x + 22, y + 56, 13, Alpha(RED_GLOW, a));
 
-        DrawTextCustom(modeDescriptions[m][0], x + 22, y + 88, 15, TEXT_GREY);
-        DrawTextCustom(modeDescriptions[m][1], x + 22, y + 112, 15, TEXT_GREY);
+        DrawTextCustom(modeDescriptions[m][0], x + 22, y + 88, 15, Alpha(TEXT_GREY, a));
+        DrawTextCustom(modeDescriptions[m][1], x + 22, y + 112, 15, Alpha(TEXT_GREY, a));
+
+        DrawModeIcon(m, {x + cardWidth - 56.0f, y + 50.0f}, time, a);
 
         if (m == GM_SURVIVAL)
         {
             DrawTextCustom(
                 TextFormat("BEST: %i", GetBestFor(m)),
-                x + 22, y + cardHeight - 40, 16, WHITE
+                x + 22, y + cardHeight - 40, 16, Alpha(WHITE, a)
             );
         }
         else
         {
             DrawTextCustom(
                 TextFormat("BEST (%.0fs): %i", gameDuration, GetBestFor(m)),
-                x + 22, y + cardHeight - 40, 16, WHITE
+                x + 22, y + cardHeight - 40, 16, Alpha(WHITE, a)
             );
         }
 
         DrawTextCustom(
             hovered ? "CLICK TO PLAY" : (m == currentMode ? "LAST PLAYED" : ""),
             x + cardWidth - 150, y + cardHeight - 38, 13,
-            hovered ? RED_MAIN : TEXT_GREY
+            Alpha(hovered ? RED_MAIN : TEXT_GREY, a)
         );
 
         if (hovered &&
@@ -4497,14 +5671,21 @@ static void FormatPlayTime(int seconds, char* out, int size)
         snprintf(out, size, "%dm %02ds", seconds / 60, seconds % 60);
 }
 
-static void DrawStatRow(const char* label, const char* value, float x, float y, float width)
+static void DrawStatRow(
+    const char* label,
+    const char* value,
+    float x,
+    float y,
+    float width,
+    float alpha = 1.0f
+)
 {
-    DrawTextCustom(label, x, y, 15, TEXT_GREY);
+    DrawTextCustom(label, x, y, 15, Alpha(TEXT_GREY, alpha));
 
     float valueWidth = MeasureCustomText(value, 17);
-    DrawTextCustom(value, x + width - valueWidth, y - 1, 17, WHITE);
+    DrawTextCustom(value, x + width - valueWidth, y - 1, 17, Alpha(WHITE, alpha));
 
-    DrawRectangle((int)x, (int)(y + 24), (int)width, 1, Color{35, 35, 35, 255});
+    DrawRectangle((int)x, (int)(y + 24), (int)width, 1, Alpha(Color{35, 35, 35, 255}, alpha));
 }
 
 void DrawProfile()
@@ -4694,7 +5875,7 @@ void DrawProfile()
 
 
 // ============================================================
-// CUSTOMIZE (sound packs and backgrounds)
+// CUSTOMIZE: shooting range, targets, menu theme, sounds
 // ============================================================
 
 struct PreviewNote
@@ -4740,148 +5921,432 @@ static void UpdateSoundPreview(float deltaTime)
         previewClock = -1.0f;
 }
 
-void DrawCustomize()
+static const char* customizeTabNames[4] = {"RANGE", "TARGETS", "MENU THEME", "SOUND"};
+
+static float tabLineX = -1.0f;
+static float tabLineWidth = 0.0f;
+static float tabTime = 0.0f;
+static int lastTab = -1;
+static bool draggingHue = false;
+
+// One selectable row (used for ranges, themes and sound packs).
+// Returns true on click. `selected` rows get the accent border.
+static bool DrawOptionRow(
+    Rectangle row,
+    const char* name,
+    const char* description,
+    Color nameColor,
+    bool selected,
+    float amount,
+    bool* hoveredOut
+)
 {
-    DrawBackground();
+    (void)description;
+    (void)nameColor;
 
-    UpdateSoundPreview(GetFrameTime());
+    bool hovered = amount > 0.8f && CheckCollisionPointRec(GetMousePosition(), row);
+    float hover = HoverAnim(UiKey(name, row.x, row.y), hovered);
 
-    float width = (float)GetScreenWidth();
-    float height = (float)GetScreenHeight();
-    float cx = width / 2.0f;
+    DrawRectangleRec(row, Alpha(selected ? Fade(RED_MAIN, 0.20f) : Fade(BLACK, 0.55f), amount));
+    DrawRectangleRec(row, Alpha(Fade(WHITE, 0.05f * hover), amount));
 
-    DrawTextCentered("CUSTOMIZE", cx, 22, 36, RED_GLOW);
-    DrawTextCentered("SOUNDS AND BACKGROUNDS", cx, 65, 15, TEXT_GREY);
+    DrawRectangleLinesEx(
+        row,
+        selected || hovered ? 2.0f : 1.0f,
+        Alpha(selected ? RED_MAIN : MixColor(Color{55, 55, 55, 255}, RED_GLOW, hover), amount)
+    );
 
-    float colWidth = std::min(440.0f, (width - 120.0f) / 2.0f);
-    float leftX = cx - colWidth - 30.0f;
-    float rightX = cx + 30.0f;
+    if (hoveredOut)
+        *hoveredOut = hovered;
+
+    return hovered && inputLockTimer <= 0.0f && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+}
+
+static void DrawRowTag(Rectangle row, bool selected, bool hovered, float amount)
+{
+    const char* tag = selected ? "ACTIVE" : (hovered ? "CLICK TO USE" : "");
+
+    DrawTextCustom(
+        tag,
+        row.x + row.width - MeasureCustomText(tag, 13) - 14.0f,
+        row.y + row.height * 0.5f - 8.0f, 13,
+        Alpha(selected ? RED_GLOW : TEXT_GREY, amount)
+    );
+}
+
+// A hue bar you can click and drag.
+static void DrawHueBar(Rectangle bar)
+{
+    const int steps = 64;
+    float stepWidth = bar.width / steps;
+
+    for (int i = 0; i < steps; i++)
+    {
+        Color left = ColorFromHSV(HueFromSlider((float)i / steps), 0.87f, 1.0f);
+        Color right = ColorFromHSV(HueFromSlider((float)(i + 1) / steps), 0.87f, 1.0f);
+
+        DrawRectangleGradientH(
+            (int)(bar.x + i * stepWidth), (int)bar.y,
+            (int)ceilf(stepWidth) + 1, (int)bar.height, left, right
+        );
+    }
 
     Vector2 mouse = GetMousePosition();
+    Rectangle grab = {bar.x - 6.0f, bar.y - 8.0f, bar.width + 12.0f, bar.height + 16.0f};
 
-    // ---- left: sound packs ----
-    DrawTextCustom("SOUND PACK", leftX, 108, 23, RED_GLOW);
-    DrawRectangle((int)leftX, 140, (int)colWidth, 1, RED_DARK);
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mouse, grab))
+        draggingHue = true;
 
-    for (int p = 0; p < SOUND_PACKS; p++)
+    if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT))
+        draggingHue = false;
+
+    if (draggingHue)
     {
-        Rectangle row = {leftX, 152.0f + p * 58.0f, colWidth, 52.0f};
+        targetHueSlider = std::clamp((mouse.x - bar.x) / bar.width, 0.0f, 1.0f);
+        RebuildTargetPalettes();
+    }
 
-        bool hovered = CheckCollisionPointRec(mouse, row);
-        bool selected = p == soundPack;
+    float handleX = bar.x + targetHueSlider * bar.width;
 
-        DrawRectangleRec(row, selected ? Fade(RED_MAIN, 0.18f) : Fade(BLACK, 0.6f));
+    DrawRectangleRec({handleX - 4.0f, bar.y - 5.0f, 8.0f, bar.height + 10.0f}, WHITE);
+    DrawRectangleLinesEx({handleX - 4.0f, bar.y - 5.0f, 8.0f, bar.height + 10.0f}, 1.0f, BLACK);
+}
 
-        DrawRectangleLinesEx(
-            row, selected || hovered ? 2.0f : 1.0f,
-            selected ? RED_MAIN : (hovered ? RED_GLOW : Color{50, 50, 50, 255})
-        );
+void DrawCustomize()
+{
+    float deltaTime = std::min(GetFrameTime(), 0.05f);
+    float width = (float)GetScreenWidth();
+    float height = (float)GetScreenHeight();
 
-        DrawTextCustom(soundPackNames[p], row.x + 16, row.y + 7, 19, selected ? WHITE : TEXT_WHITE);
-        DrawTextCustom(soundPackDescriptions[p], row.x + 16, row.y + 31, 13, TEXT_GREY);
+    UpdateSoundPreview(deltaTime);
 
-        const char* tag = selected ? "ACTIVE" : (hovered ? "CLICK TO USE" : "");
+    // Restart the entrance animation whenever the tab changes.
+    if (customizeTab != lastTab || screenTime < 0.03f)
+    {
+        tabTime = 0.0f;
+        lastTab = customizeTab;
+    }
+
+    tabTime += deltaTime;
+
+    auto rowIntro = [](int index)
+    {
+        return EaseOutCubic((tabTime - 0.04f * index) / 0.35f);
+    };
+
+    // ---- backdrop: the real 3D range for RANGE/TARGETS, menu theme otherwise ----
+    static int hoveredRange = -1;
+    static int lastRange = 0;
+
+    if (customizeTab == 0)
+    {
+        DrawRangePreview(hoveredRange >= 0 ? hoveredRange : currentRange, false);
+        lastRange = hoveredRange >= 0 ? hoveredRange : currentRange;
+    }
+    else if (customizeTab == 1)
+    {
+        DrawRangePreview(currentRange, true);
+    }
+    else
+    {
+        DrawBackground();
+    }
+
+    hoveredRange = -1;
+
+    // ---- title and tabs ----
+    DrawRectangleGradientV(0, 0, (int)width, 80, Fade(BLACK, 0.8f), Fade(BLACK, 0.0f));
+
+    DrawTextCustom("CUSTOMIZE", 30.0f, 20.0f, 30.0f, RED_GLOW);
+
+    float tabX = 250.0f;
+    float tabPadding = 22.0f;
+    Vector2 mouse = GetMousePosition();
+
+    for (int i = 0; i < 4; i++)
+    {
+        float textWidth = MeasureCustomText(customizeTabNames[i], 18);
+        Rectangle tab = {tabX, 14.0f, textWidth + tabPadding * 2.0f, 44.0f};
+
+        bool hovered = CheckCollisionPointRec(mouse, tab);
+        float hover = HoverAnim(UiKey(customizeTabNames[i], tab.x, tab.y), hovered);
+        bool active = i == customizeTab;
 
         DrawTextCustom(
-            tag,
-            row.x + row.width - MeasureCustomText(tag, 13) - 14,
-            row.y + 19, 13,
-            selected ? RED_GLOW : TEXT_GREY
+            customizeTabNames[i],
+            tab.x + tabPadding, tab.y + 12.0f, 18,
+            active ? WHITE : MixColor(TEXT_GREY, WHITE, hover)
         );
 
-        if (hovered && !selected &&
-            inputLockTimer <= 0.0f &&
-            IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        if (active)
         {
-            ApplySoundPack(p);
+            // The underline glides to the active tab.
+            if (tabLineX < 0.0f)
+            {
+                tabLineX = tab.x + tabPadding;
+                tabLineWidth = textWidth;
+            }
+
+            float ease = std::min(1.0f, deltaTime * 14.0f);
+
+            tabLineX += (tab.x + tabPadding - tabLineX) * ease;
+            tabLineWidth += (textWidth - tabLineWidth) * ease;
+        }
+
+        if (hovered && inputLockTimer <= 0.0f && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            customizeTab = i;
+
+        tabX += tab.width;
+    }
+
+    DrawRectangle((int)tabLineX, 56, (int)tabLineWidth, 3, RED_MAIN);
+
+    // ---- left panel ----
+    float panelX = 24.0f;
+    float panelY = 84.0f;
+    float panelWidth = std::min(480.0f, width * 0.45f);
+    float panelHeight = height - panelY - 24.0f;
+
+    float panelIntro = EaseOutCubic(tabTime / 0.3f);
+
+    DrawRectangle((int)panelX, (int)panelY, (int)panelWidth, (int)panelHeight, Fade(BLACK, 0.74f * panelIntro));
+    DrawRectangle((int)panelX, (int)panelY, (int)panelWidth, 2, Alpha(RED_MAIN, panelIntro));
+
+    float contentX = panelX + 16.0f;
+    float contentWidth = panelWidth - 32.0f;
+    float listTop = panelY + 70.0f;
+
+    if (customizeTab == 0)
+    {
+        // ================= RANGE =================
+        DrawTextCustom("SHOOTING RANGE", contentX, panelY + 14.0f, 21, RED_GLOW);
+        DrawTextCustom("HOVER TO PREVIEW IN 3D  -  CLICK TO SELECT", contentX, panelY + 42.0f, 12, TEXT_GREY);
+
+        for (int r = 0; r < RANGE_COUNT; r++)
+        {
+            const Range& range = ranges[r];
+            float a = rowIntro(r);
+
+            Rectangle row = {contentX - (1.0f - a) * 30.0f, listTop + r * 58.0f, contentWidth, 52.0f};
+            bool hovered = false;
+
+            bool clicked = DrawOptionRow(
+                row, range.name, range.description, WHITE,
+                r == currentRange, a, &hovered
+            );
+
+            if (hovered)
+                hoveredRange = r;
+
+            // Swatch: sky above, ground below, light line between.
+            Rectangle swatch = {row.x + 8.0f, row.y + 6.0f, 64.0f, 40.0f};
+            Color sky = range.style == 0 ? range.ceiling : range.skyTop;
+            Color horizon = range.style == 0 ? range.back : range.skyHorizon;
+
+            DrawRectangleGradientV((int)swatch.x, (int)swatch.y, 64, 26, Alpha(sky, a), Alpha(horizon, a));
+            DrawRectangle((int)swatch.x, (int)swatch.y + 26, 64, 14, Alpha(range.floor, a));
+            DrawRectangle((int)swatch.x, (int)swatch.y + 25, 64, 2, Alpha(range.stripBase, a));
+            DrawRectangleLinesEx(swatch, 1.0f, Alpha(Color{90, 90, 90, 255}, a));
+
+            DrawTextCustom(range.name, row.x + 84.0f, row.y + 7.0f, 18, Alpha(WHITE, a));
+            DrawTextCustom(range.description, row.x + 84.0f, row.y + 30.0f, 12, Alpha(TEXT_GREY, a));
+            DrawRowTag(row, r == currentRange, hovered, a);
+
+            if (clicked)
+                currentRange = r;
+        }
+    }
+    else if (customizeTab == 1)
+    {
+        // ================= TARGETS =================
+        DrawTextCustom("TARGET SHAPE", contentX, panelY + 14.0f, 21, RED_GLOW);
+
+        float tileGap = 8.0f;
+        float tileSize = (contentWidth - tileGap * (SHAPE_COUNT - 1)) / SHAPE_COUNT;
+
+        for (int s = 0; s < SHAPE_COUNT; s++)
+        {
+            float a = rowIntro(s);
+
+            Rectangle tile = {contentX + s * (tileSize + tileGap), panelY + 52.0f + (1.0f - a) * 20.0f, tileSize, tileSize + 20.0f};
+
+            bool hovered = a > 0.8f && CheckCollisionPointRec(mouse, tile);
+            float hover = HoverAnim(UiKey(shapeNames[s], tile.x, tile.y), hovered);
+            bool selected = s == targetShape;
+
+            DrawRectangleRec(tile, Alpha(selected ? Fade(RED_MAIN, 0.22f) : Fade(BLACK, 0.55f), a));
+
+            DrawRectangleLinesEx(
+                tile, selected || hovered ? 2.0f : 1.0f,
+                Alpha(selected ? RED_MAIN : MixColor(Color{55, 55, 55, 255}, RED_GLOW, hover), a)
+            );
+
+            // The icon always uses the shape's own geometry, in your colour.
+            int savedShape = targetShape;
+
+            targetShape = s;
+            DrawTargetShape2D(
+                {tile.x + tile.width * 0.5f, tile.y + tileSize * 0.5f},
+                tileSize * (0.26f + hover * 0.03f), s, targetPalettes[TT_NORMAL], a
+            );
+            targetShape = savedShape;
+
+            DrawTextCentered(shapeNames[s], tile.x + tile.width * 0.5f, tile.y + tileSize - 4.0f, 12, Alpha(selected ? WHITE : TEXT_GREY, a));
+
+            if (hovered && inputLockTimer <= 0.0f && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+                targetShape = s;
+        }
+
+        float colourTop = panelY + 52.0f + tileSize + 50.0f;
+
+        DrawTextCustom("TARGET COLOUR", contentX, colourTop, 21, RED_GLOW);
+
+        Rectangle bar = {contentX, colourTop + 44.0f, contentWidth, 22.0f};
+
+        DrawHueBar(bar);
+
+        // Quick swatches.
+        const float presetHues[8] = {0.0f, 20.0f, 130.0f, 175.0f, 215.0f, 270.0f, 305.0f, 340.0f};
+        float swatchSize = 28.0f;
+        float swatchGap = (contentWidth - swatchSize * 8.0f) / 7.0f;
+
+        for (int i = 0; i < 8; i++)
+        {
+            Vector2 center =
+            {
+                contentX + swatchSize * 0.5f + i * (swatchSize + swatchGap),
+                bar.y + 56.0f
+            };
+
+            float value = SliderFromHue(presetHues[i]);
+            bool hovered = CheckCollisionPointCircle(mouse, center, swatchSize * 0.6f);
+            bool selected = fabsf(targetHueSlider - value) < 0.012f;
+
+            DrawCircleV(center, swatchSize * 0.5f + hovered * 2.0f, ColorFromHSV(presetHues[i], 0.87f, 1.0f));
+
+            if (selected)
+                DrawRing(center, swatchSize * 0.5f + 2.0f, swatchSize * 0.5f + 4.5f, 0.0f, 360.0f, 32, WHITE);
+
+            if (hovered && inputLockTimer <= 0.0f && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            {
+                targetHueSlider = value;
+                RebuildTargetPalettes();
+            }
+        }
+
+        float infoY = bar.y + 108.0f;
+
+        DrawTextCustom("PREVIEW SHOWS NORMAL, GOLD AND DECOY TARGETS.", contentX, infoY, 12, TEXT_GREY);
+        DrawTextCustom("GOLD KEEPS ITS LOOK. DECOYS AUTOMATICALLY", contentX, infoY + 20.0f, 12, TEXT_GREY);
+        DrawTextCustom("SWITCH TO A CONTRASTING COLOUR.", contentX, infoY + 36.0f, 12, TEXT_GREY);
+
+        DrawTextCustom("EVERY SHAPE HAS ITS OWN ACCURATE HIT AREA,", contentX, infoY + 66.0f, 12, TEXT_GREY);
+        DrawTextCustom("SO CORNERS AND EDGES COUNT EXACTLY AS SHOWN.", contentX, infoY + 82.0f, 12, TEXT_GREY);
+
+        if (RedButton("RESET TO DEFAULT", {contentX, infoY + 114.0f, contentWidth, 44.0f}))
+        {
+            targetShape = SHAPE_CIRCLE;
+            targetHueSlider = 0.0f;
+            RebuildTargetPalettes();
+        }
+    }
+    else if (customizeTab == 2)
+    {
+        // ================= MENU THEME =================
+        DrawTextCustom("MENU THEME", contentX, panelY + 14.0f, 21, RED_GLOW);
+        DrawTextCustom("RESTYLES THE MENUS AND THE UI COLOUR", contentX, panelY + 42.0f, 12, TEXT_GREY);
+
+        for (int t = 0; t < THEME_COUNT; t++)
+        {
+            const Theme& theme = themes[t];
+            float a = rowIntro(t);
+
+            Rectangle row = {contentX - (1.0f - a) * 30.0f, listTop + t * 58.0f, contentWidth, 52.0f};
+            bool hovered = false;
+
+            bool clicked = DrawOptionRow(
+                row, theme.name, theme.description, theme.accentGlow,
+                t == currentTheme, a, &hovered
+            );
+
+            Rectangle swatch = {row.x + 8.0f, row.y + 6.0f, 64.0f, 40.0f};
+
+            DrawRectangleGradientV((int)swatch.x, (int)swatch.y, 64, 40, Alpha(theme.bgTop, a), Alpha(theme.bgBottom, a));
+            DrawRectangle((int)swatch.x, (int)swatch.y + 26, 64, 2, Alpha(theme.accent, a));
+            DrawCircleV({swatch.x + 46.0f, swatch.y + 14.0f}, 6.0f, Alpha(theme.accentGlow, a));
+            DrawRectangleLinesEx(swatch, 1.0f, Alpha(Color{90, 90, 90, 255}, a));
+
+            DrawTextCustom(theme.name, row.x + 84.0f, row.y + 7.0f, 18, Alpha(theme.accentGlow, a));
+            DrawTextCustom(theme.description, row.x + 84.0f, row.y + 30.0f, 12, Alpha(TEXT_GREY, a));
+            DrawRowTag(row, t == currentTheme, hovered, a);
+
+            if (clicked)
+                ApplyTheme(t);
+        }
+    }
+    else
+    {
+        // ================= SOUND =================
+        DrawTextCustom("SOUND PACK", contentX, panelY + 14.0f, 21, RED_GLOW);
+        DrawTextCustom("CLICK A PACK TO HEAR A SHORT PREVIEW", contentX, panelY + 42.0f, 12, TEXT_GREY);
+
+        for (int p = 0; p < SOUND_PACKS; p++)
+        {
+            float a = rowIntro(p);
+
+            Rectangle row = {contentX - (1.0f - a) * 30.0f, listTop + p * 58.0f, contentWidth, 52.0f};
+            bool hovered = false;
+
+            bool clicked = DrawOptionRow(
+                row, soundPackNames[p], soundPackDescriptions[p], WHITE,
+                p == soundPack, a, &hovered
+            );
+
+            DrawTextCustom(soundPackNames[p], row.x + 16.0f, row.y + 7.0f, 19, Alpha(WHITE, a));
+            DrawTextCustom(soundPackDescriptions[p], row.x + 16.0f, row.y + 31.0f, 13, Alpha(TEXT_GREY, a));
+            DrawRowTag(row, p == soundPack, hovered, a);
+
+            if (clicked && p != soundPack)
+            {
+                ApplySoundPack(p);
+                StartSoundPreview();
+            }
+        }
+
+        float buttonsY = listTop + SOUND_PACKS * 58.0f + 8.0f;
+
+        if (RedButton(
+            TextFormat("SHOT SOUND: %s", shotSoundEnabled ? "ON" : "OFF"),
+            {contentX, buttonsY, contentWidth / 2.0f - 5.0f, 44.0f}
+        ))
+        {
+            shotSoundEnabled = !shotSoundEnabled;
+            PlaySfx(SND_SHOT);
+        }
+
+        if (RedButton(
+            "PREVIEW",
+            {contentX + contentWidth / 2.0f + 5.0f, buttonsY, contentWidth / 2.0f - 5.0f, 44.0f}
+        ))
             StartSoundPreview();
+
+        if (!soundEnabled)
+        {
+            DrawTextCustom("SOUND IS OFF IN SETTINGS", contentX, buttonsY + 54.0f, 13, GOLD_TARGET);
         }
     }
 
-    float buttonsY = 152.0f + SOUND_PACKS * 58.0f + 8.0f;
-
-    if (RedButton(
-        TextFormat("SHOT SOUND: %s", shotSoundEnabled ? "ON" : "OFF"),
-        {leftX, buttonsY, colWidth / 2.0f - 5.0f, 44.0f}
-    ))
+    // Names the range you're looking at.
+    if (customizeTab <= 1)
     {
-        shotSoundEnabled = !shotSoundEnabled;
-        PlaySfx(SND_SHOT);
+        const char* label = customizeTab == 0
+            ? TextFormat("%s", ranges[lastRange].name)
+            : TextFormat("%s  -  %s", ranges[currentRange].name, shapeNames[targetShape]);
+
+        DrawTextCentered(label, panelX + panelWidth + (width - panelX - panelWidth) * 0.5f, height - 56.0f, 22, Fade(WHITE, 0.9f));
     }
 
-    if (RedButton(
-        "PREVIEW",
-        {leftX + colWidth / 2.0f + 5.0f, buttonsY, colWidth / 2.0f - 5.0f, 44.0f}
-    ))
-        StartSoundPreview();
-
-    if (!soundEnabled)
-    {
-        DrawTextCustom(
-            "SOUND IS OFF IN SETTINGS",
-            leftX, buttonsY + 54.0f, 13, GOLD_TARGET
-        );
-    }
-
-    // ---- right: backgrounds ----
-    DrawTextCustom("BACKGROUND", rightX, 108, 23, RED_GLOW);
-    DrawRectangle((int)rightX, 140, (int)colWidth, 1, RED_DARK);
-
-    for (int t = 0; t < THEME_COUNT; t++)
-    {
-        const Theme& theme = themes[t];
-
-        Rectangle row = {rightX, 152.0f + t * 58.0f, colWidth, 52.0f};
-
-        bool hovered = CheckCollisionPointRec(mouse, row);
-        bool selected = t == currentTheme;
-
-        DrawRectangleRec(row, selected ? Fade(RED_MAIN, 0.18f) : Fade(BLACK, 0.6f));
-
-        DrawRectangleLinesEx(
-            row, selected || hovered ? 2.0f : 1.0f,
-            selected ? RED_MAIN : (hovered ? RED_GLOW : Color{50, 50, 50, 255})
-        );
-
-        // Little preview swatch in the theme's own colours.
-        Rectangle swatch = {row.x + 8.0f, row.y + 6.0f, 64.0f, 40.0f};
-
-        DrawRectangleGradientV(
-            (int)swatch.x, (int)swatch.y, (int)swatch.width, 28,
-            theme.bgTop, MixColor(theme.bgTop, theme.bgBottom, 1.0f)
-        );
-
-        DrawRectangle((int)swatch.x, (int)swatch.y + 28, (int)swatch.width, 12,
-            MixColor(theme.floor, theme.wall, 0.5f));
-
-        DrawRectangle((int)swatch.x, (int)swatch.y + 27, (int)swatch.width, 2, theme.accent);
-        DrawRectangle((int)swatch.x + 4, (int)swatch.y + 33, (int)swatch.width - 8, 2, theme.stripBase);
-        DrawRectangleLinesEx(swatch, 1.0f, Color{90, 90, 90, 255});
-
-        DrawTextCustom(theme.name, row.x + 84, row.y + 7, 19, theme.accentGlow);
-        DrawTextCustom(theme.description, row.x + 84, row.y + 31, 13, TEXT_GREY);
-
-        const char* tag = selected ? "ACTIVE" : (hovered ? "CLICK TO USE" : "");
-
-        DrawTextCustom(
-            tag,
-            row.x + row.width - MeasureCustomText(tag, 13) - 14,
-            row.y + 19, 13,
-            selected ? RED_GLOW : TEXT_GREY
-        );
-
-        if (hovered && !selected &&
-            inputLockTimer <= 0.0f &&
-            IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-            ApplyTheme(t);
-    }
-
-    DrawTextCentered(
-        "THEMES CHANGE THE MENUS AND THE 3D ARENA. TARGET COLOURS NEVER CHANGE.",
-        cx, height - 100.0f, 13, TEXT_GREY
-    );
-
-    if (RedButton("BACK", {cx - 140.0f, height - 70.0f, 280, 50}))
+    if (RedButton("BACK", {contentX, height - 24.0f - 52.0f, contentWidth, 46.0f}))
     {
         SaveSettings();
         SetGameScreen(MENU);
@@ -5209,6 +6674,15 @@ void UpdateGame()
     UpdateCamera();
     UpdateParticles(deltaTime);
     UpdatePopups(deltaTime);
+    UpdateGhosts(deltaTime);
+
+    // Rolling score counter and hit pulse.
+    displayScore += ((float)score - displayScore) * std::min(1.0f, deltaTime * 10.0f);
+
+    if (fabsf((float)score - displayScore) < 0.5f)
+        displayScore = (float)score;
+
+    scoreBump = std::max(0.0f, scoreBump - deltaTime * 5.0f);
 
     hitMarkerTimer = std::max(0.0f, hitMarkerTimer - deltaTime);
     missFlashTimer = std::max(0.0f, missFlashTimer - deltaTime);
@@ -5447,7 +6921,10 @@ void DrawResults()
     DrawTextCentered(grade, cx - 280, 88 + oy, gradeSize, Fade(gradeColor, pop));
     DrawTextCentered("GRADE", cx - 280, 200 + oy, 13, TEXT_GREY);
 
-    DrawTextCentered(TextFormat("%i", score), cx + 40, 98 + oy, 64, WHITE);
+    // The score rolls up from zero.
+    int shownScore = (int)(score * EaseOutCubic((resultsTimer - 0.2f) / 1.0f));
+
+    DrawTextCentered(TextFormat("%i", shownScore), cx + 40, 98 + oy, 64, WHITE);
     DrawTextCentered("SCORE", cx + 40, 168 + oy, 14, TEXT_GREY);
 
     if (newHighScore)
@@ -5529,7 +7006,10 @@ void DrawResults()
         float x = i < perColumn ? gridLeft : gridRight;
         float y = 232.0f + oy + (i % perColumn) * 30.0f;
 
-        DrawStatRow(labels[i], values[i], x, y, colWidth);
+        // Rows slide in one after another.
+        float rowAlpha = Clamp01((resultsTimer - 0.35f - i * 0.07f) / 0.25f);
+
+        DrawStatRow(labels[i], values[i], x, y + (1.0f - rowAlpha) * 10.0f, colWidth, rowAlpha);
     }
 
     // ---- performance over time ----
@@ -5853,6 +7333,7 @@ int main()
 
     LoadSettings();
     ApplyTheme(currentTheme);
+    RebuildTargetPalettes();
     RefreshDaily();
 
     EnablePerMonitorDpi();
@@ -5901,6 +7382,9 @@ int main()
             SetMasterVolume(masterVolume);
 
         inputLockTimer = std::max(0.0f, inputLockTimer - GetFrameTime());
+
+        // Clamped so a slow first frame (loading) can't skip the intro animations.
+        screenTime += std::min(GetFrameTime(), 0.05f);
 
         // Daily challenges roll over at midnight even if the game stays open.
         if (dailyDoneDay != GetToday() && currentScreen != GAME)
@@ -5964,6 +7448,15 @@ int main()
             case RESULTS:
                 DrawResults();
                 break;
+        }
+
+        // Every screen fades in from black (except pausing and resuming).
+        if (screenFade && screenTime < 0.30f)
+        {
+            DrawRectangle(
+                0, 0, GetScreenWidth(), GetScreenHeight(),
+                Fade(BLACK, 1.0f - EaseOutCubic(screenTime / 0.30f))
+            );
         }
 
         EndDrawing();
